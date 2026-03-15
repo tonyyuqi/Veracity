@@ -1,33 +1,19 @@
 # Setup Guide
 
-This project uses [`uv`](https://docs.astral.sh/uv/) for Python and dependency management.
-
-## 1. Install `uv`
-
-Choose one of the official installation methods below.
-
-### macOS
+This repository contains two separate `uv` projects, `server/` and `client/`. Install `uv` first, then set up both environments from the repository root.
 
 ```bash
+# macOS
 brew install uv
-```
 
-### macOS / Linux
-
-```bash
+# macOS / Linux
 curl -LsSf https://astral.sh/uv/install.sh | sh
-```
 
-### Windows (PowerShell)
-
-```powershell
+# Windows (PowerShell)
 powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
 ```
 
-## 2. Set up the project environment
-
-From the project root, run:
-
 ```bash
-uv sync --frozen
+uv sync --project server --locked
+uv sync --project client --locked
 ```
