@@ -1,7 +1,7 @@
 from collections.abc import Callable
 
 from PySide6.QtCore import QSize, Qt, QTimer  # pyright: ignore[reportMissingImports]
-from PySide6.QtGui import QActionGroup  # pyright: ignore[reportMissingImports]
+from PySide6.QtGui import QAction, QActionGroup  # pyright: ignore[reportMissingImports]
 from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QFrame,
     QHBoxLayout,
@@ -51,6 +51,7 @@ class MainWindowChatView(QWidget):
         self.timed_self_destruct_button.setFixedSize(36, 36)
         self.timed_self_destruct_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self._selected_self_destruct_timer_option = MessageDestructTimerOption.OFF
+        self._self_destruct_timer_actions_by_option: dict[MessageDestructTimerOption, QAction] = {}
         self._self_destruct_timer_change_handler: Callable[[MessageDestructTimerOption], None] | None = None
         self._build_self_destruct_timer_menu()
 
@@ -91,6 +92,7 @@ class MainWindowChatView(QWidget):
             action = timer_menu.addAction(timer_option.label)
             action.setCheckable(True)
             action.setChecked(timer_option == self._selected_self_destruct_timer_option)
+            self._self_destruct_timer_actions_by_option[timer_option] = action
             timer_action_group.addAction(action)
             action.triggered.connect(
                 lambda _checked=False, option=timer_option: self._set_self_destruct_timer_option(option),
@@ -99,13 +101,23 @@ class MainWindowChatView(QWidget):
         self.timed_self_destruct_button.setMenu(timer_menu)
         self.timed_self_destruct_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
 
+    def _sync_self_destruct_timer_menu_state(self) -> None:
+        for timer_option, action in self._self_destruct_timer_actions_by_option.items():
+            action.setChecked(timer_option == self._selected_self_destruct_timer_option)
+
     def _set_self_destruct_timer_option(self, option: MessageDestructTimerOption) -> None:
         if option == self._selected_self_destruct_timer_option:
             return
         self._selected_self_destruct_timer_option = option
+        self._sync_self_destruct_timer_menu_state()
         self.timed_self_destruct_button.setToolTip(f"Self-destruct timer: {option.label}")
         if self._self_destruct_timer_change_handler is not None:
             self._self_destruct_timer_change_handler(option)
+
+    def set_message_destruct_timer_option(self, option: MessageDestructTimerOption) -> None:
+        self._selected_self_destruct_timer_option = option
+        self._sync_self_destruct_timer_menu_state()
+        self.timed_self_destruct_button.setToolTip(f"Self-destruct timer: {option.label}")
 
     def bind_self_destruct_timer_changed(self, handler: Callable[[MessageDestructTimerOption], None]) -> None:
         self._self_destruct_timer_change_handler = handler
