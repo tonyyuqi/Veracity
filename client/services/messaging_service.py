@@ -3,7 +3,7 @@ from typing import Callable
 
 from configs import Configs
 from network.messaging_api import MessagingAPI
-from gui.main_window_components.types.message_destruct_timer_option import MessageDestructTimerOption
+from models.message_destruct_timer_option import MessageDestructTimerOption
 from utils.datetime_utils import DatetimeUtils
 
 

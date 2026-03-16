@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QVBoxLayout,
     QWidget,
 )
-from gui.main_window_components.types.message_destruct_timer_option import MessageDestructTimerOption
+from models.message_destruct_timer_option import MessageDestructTimerOption
 from styles.icon_loader import load_icon
 
 

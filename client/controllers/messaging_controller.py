@@ -3,7 +3,7 @@ from PySide6.QtWidgets import QWidget  # pyright: ignore[reportMissingImports]
 from gui.main_window_components.chat_view import MainWindowChatView
 from gui.main_window import MainWindow
 from services.messaging_service import MessagingService
-from gui.main_window_components.types.message_destruct_timer_option import MessageDestructTimerOption
+from models.message_destruct_timer_option import MessageDestructTimerOption
 from utils.datetime_utils import DatetimeUtils
 
 
