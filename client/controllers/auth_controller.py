@@ -1,6 +1,5 @@
 import logging
 
-
 from controllers.messaging_controller import MessagingController
 from gui.main_window import MainWindow
 from gui.register_window import RegisterWindow

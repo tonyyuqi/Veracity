@@ -12,10 +12,7 @@ class AuthService:
         if not normalized_username or not normalized_password:
             return False, "Username and password are required."
 
-        is_success = self.auth_api.request_login_credential_from_server(
-            normalized_username,
-            normalized_password,
-        )
+        is_success = self.auth_api.request_login_credential_from_server(normalized_username, normalized_password)
 
         if not is_success:
             return False, "Invalid username or password."
