@@ -250,10 +250,72 @@ QLabel#chatHeaderTitle {
     background-color: transparent;
 }
 
-QLabel#chatHeaderSubtitle {
+QLabel#chatLastSeenAtLabel {
     font-size: 12px;
     color: #888888;
     background-color: transparent;
+}
+
+QToolButton#timedSelfDestructButton {
+    min-width: 32px;
+    max-width: 32px;
+    min-height: 32px;
+    max-height: 32px;
+    padding: 0;
+    border-radius: 5px;
+    border: 1px solid #cbcbcb;
+    background-color: #f4f4f4;
+}
+
+QToolButton#timedSelfDestructButton:hover {
+    border: 1px solid #adadad;
+    background-color: #ffffff;
+}
+
+QToolButton#timedSelfDestructButton:pressed {
+    border: 1px solid #999999;
+    background-color: #e7e7e7;
+}
+
+QToolButton#timedSelfDestructButton::menu-indicator {
+    image: none;
+    width: 0;
+}
+
+QMenu#timedSelfDestructMenu {
+    border: 1px solid #b8b8b8;
+    border-radius: 6px;
+    padding: 5px;
+    color: #1f1f1f;
+    background-color: #f6f6f6;
+}
+
+QMenu#timedSelfDestructMenu::item {
+    margin: 1px 0;
+    padding: 4px 14px 4px 26px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background-color: transparent;
+}
+
+QMenu#timedSelfDestructMenu::item:selected {
+    border: 1px solid #5b8fd8;
+    color: #ffffff;
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 #7fb4ff,
+        stop: 1 #4f8fe6
+    );
+}
+
+QMenu#timedSelfDestructMenu::item:disabled {
+    color: #8f8f8f;
+}
+
+QMenu#timedSelfDestructMenu::indicator {
+    width: 12px;
+    height: 12px;
+    left: 7px;
 }
 
 QScrollArea#chatTimelineScroll {
@@ -269,7 +331,8 @@ QWidget#chatRow {
     background-color: transparent;
 }
 
-QLabel#chatTimestamp {
+QLabel#chatTimestamp,
+QLabel#chatSystemMark {
     padding: 2px 8px;
     border-radius: 7px;
     font-size: 11px;
@@ -291,5 +354,12 @@ QLabel#chatBubbleOutgoing {
     border-radius: 14px;
     color: #ffffff;
     background-color: #5f9ff7;
+}
+
+QLabel#chatMessageStatus {
+    padding: 0 4px;
+    font-size: 11px;
+    color: #999999;
+    background-color: transparent;
 }
 """

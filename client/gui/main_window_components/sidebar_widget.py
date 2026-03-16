@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QFrame, QStyle, QToolButton, QVBoxLayout, QWidget 
 
 class MainWindowSidebarSection(IntEnum):
     MESSAGES = 0
-    CONTACTS = 1
+    FRIEND_REQUESTS = 1
 
 
 class MainWindowSidebarWidget(QFrame):
@@ -32,24 +32,24 @@ class MainWindowSidebarWidget(QFrame):
         self.messages_button.setIconSize(QSize(18, 18))
         self.messages_button.setToolTip("Messages")
 
-        self.contacts_button = QToolButton()
-        self.contacts_button.setObjectName("sectionButton")
-        self.contacts_button.setCheckable(True)
-        self.contacts_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
-        self.contacts_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_FileDialogDetailedView))
-        self.contacts_button.setIconSize(QSize(18, 18))
-        self.contacts_button.setToolTip("Contacts")
+        self.friend_requests = QToolButton()
+        self.friend_requests.setObjectName("sectionButton")
+        self.friend_requests.setCheckable(True)
+        self.friend_requests.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self.friend_requests.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_FileDialogDetailedView))
+        self.friend_requests.setIconSize(QSize(18, 18))
+        self.friend_requests.setToolTip("Friend Requests")
 
         layout.addWidget(self.messages_button)
-        layout.addWidget(self.contacts_button)
+        layout.addWidget(self.friend_requests)
         layout.addStretch(1)
 
     def bind_messages_clicked(self, handler) -> None:
         self.messages_button.clicked.connect(handler)
 
-    def bind_contacts_clicked(self, handler) -> None:
-        self.contacts_button.clicked.connect(handler)
+    def bind_friend_requests_clicked(self, handler) -> None:
+        self.friend_requests.clicked.connect(handler)
 
     def update_section_button_selection(self, section: MainWindowSidebarSection) -> None:
         self.messages_button.setChecked(section == MainWindowSidebarSection.MESSAGES)
-        self.contacts_button.setChecked(section == MainWindowSidebarSection.CONTACTS)
+        self.friend_requests.setChecked(section == MainWindowSidebarSection.FRIEND_REQUESTS)

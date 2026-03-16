@@ -16,7 +16,7 @@ from gui.main_window_components.sidebar_widget import MainWindowSidebarSection, 
 
 class MainWindow(QWidget):
     MESSAGES_SECTION = MainWindowSidebarSection.MESSAGES
-    CONTACTS_SECTION = MainWindowSidebarSection.CONTACTS
+    FRIEND_REQUESTS_SECTION = MainWindowSidebarSection.FRIEND_REQUESTS
 
     def __init__(self) -> None:
         super().__init__()
@@ -52,7 +52,7 @@ class MainWindow(QWidget):
     def _build_sidebar(self, parent_splitter: QSplitter) -> None:
         self.sidebar = MainWindowSidebarWidget()
         self.sidebar.bind_messages_clicked(self.show_messages_section)
-        self.sidebar.bind_contacts_clicked(self.show_contacts_section)
+        self.sidebar.bind_friend_requests_clicked(self.show_friend_requests_section)
         parent_splitter.addWidget(self.sidebar)
 
     def _build_content_panes(self, parent_splitter: QSplitter) -> None:
@@ -120,14 +120,11 @@ class MainWindow(QWidget):
         self.friend_request_view = friend_request_view
         self.friend_request_detail_layout.addWidget(friend_request_view)
 
-    def set_recent_contacts(self, contact_names: list[str], selected_contact: str = "") -> None:
+    def set_chat_list_recent_contacts(self, contact_names: list[str], selected_contact: str = "") -> None:
         self.chat_list_widget.set_contacts(contact_names, selected_contact)
  
-    def set_friend_requests(self, request_texts: list[str]) -> None:
+    def set_friend_request_list(self, request_texts: list[str]) -> None:
         self.friend_request_list_widget.set_friend_requests(request_texts)
-
-    def get_messages_search_text(self) -> str:
-        return self.chat_list_widget.get_search_text()
 
     def get_message_input_text(self) -> str:
         return self.message_composer.get_message_text()
@@ -135,10 +132,10 @@ class MainWindow(QWidget):
     def clear_message_input(self) -> None:
         self.message_composer.clear_message_text()
 
-    def bind_search_changed(self, handler) -> None:
+    def bind_chat_list_search_changed(self, handler) -> None:
         self.chat_list_widget.bind_search_changed(handler)
 
-    def bind_contact_selected(self, handler) -> None:
+    def bind_chat_list_contact_selected(self, handler) -> None:
         self.chat_list_widget.bind_contact_selected(handler)
 
     def bind_send_message(self, handler) -> None:
@@ -152,8 +149,8 @@ class MainWindow(QWidget):
     def show_messages_section(self) -> None:
         self._show_section_and_sync_all_panes(self.MESSAGES_SECTION)
 
-    def show_contacts_section(self) -> None:
-        self._show_section_and_sync_all_panes(self.CONTACTS_SECTION)
+    def show_friend_requests_section(self) -> None:
+        self._show_section_and_sync_all_panes(self.FRIEND_REQUESTS_SECTION)
 
     def set_default_window_size(self) -> None:
         target_screen = self.screen() or QApplication.primaryScreen()
