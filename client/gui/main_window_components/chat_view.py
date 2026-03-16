@@ -100,6 +100,8 @@ class MainWindowChatView(QWidget):
         self.timed_self_destruct_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
 
     def _set_self_destruct_timer_option(self, option: MessageDestructTimerOption) -> None:
+        if option == self._selected_self_destruct_timer_option:
+            return
         self._selected_self_destruct_timer_option = option
         self.timed_self_destruct_button.setToolTip(f"Self-destruct timer: {option.label}")
         if self._self_destruct_timer_change_handler is not None:

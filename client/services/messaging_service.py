@@ -11,6 +11,7 @@ class MessagingService:
     def __init__(self, messaging_api: MessagingAPI = None) -> None:
         self.messaging_api = messaging_api or MessagingAPI()
         self._selected_contact_username = ""
+        self._self_destruct_timer_option_by_username: dict[str, MessageDestructTimerOption] = {}
 
     def get_recent_contact_usernames(self, filter_text: str = "") -> list[str]:
         # TODO: get recent contacts from local database AND server
@@ -110,6 +111,13 @@ class MessagingService:
     def set_self_destruct_timer_option_for_selected_contact(self, selected_option: MessageDestructTimerOption) -> None:
         if not self._selected_contact_username:
             return
+        current_option = self._self_destruct_timer_option_by_username.get(
+            self._selected_contact_username,
+            MessageDestructTimerOption.OFF,
+        )
+        if selected_option == current_option:
+            return
+        self._self_destruct_timer_option_by_username[self._selected_contact_username] = selected_option
         mark_text = f"Self-destruct timer changed to {selected_option.label}"
         self.messaging_api.request_append_system_mark_to_contact_on_server(self._selected_contact_username, mark_text)
 
