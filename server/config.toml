@@ -1,0 +1,20 @@
+# Project Veracity — Server Configuration
+# This file contains non-secret defaults only.
+# Never put passwords, API keys, or private keys here.
+
+[app]
+name = "Veracity"
+verbose = false        # true → DEBUG level logging; false → WARNING only
+
+[database]
+filename = "veracity.db"
+echo = false           # true → print all SQL statements to stdout
+
+[argon2]
+# OWASP Password Storage Cheat Sheet recommended values
+# https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html
+salt_len = 16          # bytes
+hash_len = 32          # bytes
+iterations = 1         # time cost  (t)
+lanes = 1              # parallelism (p)
+memory_cost = 47104    # KiB — 46 MiB (m)
