@@ -114,4 +114,182 @@ QLineEdit:focus {
     border: 1px solid #6f95cf;
     background-color: #ffffff;
 }
+
+QSplitter::handle {
+    background-color: #d7d7d7;
+}
+
+QSplitter::handle:horizontal {
+    width: 1px;
+    margin: 0;
+    border: none;
+}
+
+QWidget#mainWindowRoot {
+    background-color: #d9d9d9;
+}
+
+QFrame#sourceListPanel {
+    border-right: none;
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 #c8ccd3,
+        stop: 1 #aab0b9
+    );
+}
+
+QToolButton#sectionButton {
+    min-width: 30px;
+    max-width: 30px;
+    min-height: 30px;
+    max-height: 30px;
+    padding: 4px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    color: #1e1e1e;
+    background-color: transparent;
+}
+
+QToolButton#sectionButton:hover {
+    border: 1px solid #96a0ad;
+    background-color: rgba(255, 255, 255, 0.35);
+}
+
+QToolButton#sectionButton:checked {
+    border: 1px solid #6f7784;
+    color: #ffffff;
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 #8d98a7,
+        stop: 1 #6e7787
+    );
+}
+
+QStackedWidget#listStack {
+    border-right: none;
+    background-color: #f6f6f6;
+}
+
+QLineEdit#conversationSearchInput {
+    min-height: 24px;
+}
+
+QListWidget#conversationList,
+QListWidget#friendRequestList {
+    border: none;
+    padding: 0;
+    outline: none;
+    background-color: #f6f6f6;
+}
+
+QListWidget#conversationList::item,
+QListWidget#friendRequestList::item {
+    min-height: 36px;
+    padding: 7px 12px;
+    border-bottom: 1px solid #e6e6e6;
+}
+
+QListWidget#conversationList::item:selected,
+QListWidget#friendRequestList::item:selected {
+    color: #ffffff;
+    border-bottom: 1px solid #3d6ba8;
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 #7aaef6,
+        stop: 1 #3c83e8
+    );
+}
+
+QFrame#detailPanel {
+    background-color: #ffffff;
+}
+
+QWidget#messageComposerContainer {
+    border-top: 1px solid #d3d3d3;
+    background-color: #f6f6f6;
+}
+
+QLineEdit#messageComposerInput {
+    background-color: #ffffff;
+}
+
+QPushButton#messageSendButton {
+    min-height: 28px;
+    max-height: 28px;
+    min-width: 36px;
+    max-width: 36px;
+    padding: 0;
+    font-size: 17px;
+    font-weight: 600;
+}
+
+QLabel#detailPanelTitle {
+    font-size: 18px;
+    font-weight: 600;
+    color: #2c2c2c;
+}
+
+QLabel#detailPanelSubtitle {
+    font-size: 13px;
+    color: #818181;
+}
+
+QWidget#chatDetailPanel {
+    background-color: #ffffff;
+}
+
+QWidget#chatHeader {
+    border-bottom: 1px solid #dcdcdc;
+    background-color: #f7f7f7;
+}
+
+QLabel#chatHeaderTitle {
+    font-size: 15px;
+    font-weight: 600;
+    color: #2e2e2e;
+    background-color: transparent;
+}
+
+QLabel#chatHeaderSubtitle {
+    font-size: 12px;
+    color: #888888;
+    background-color: transparent;
+}
+
+QScrollArea#chatTimelineScroll {
+    border: none;
+    background-color: #eceff3;
+}
+
+QWidget#chatTimeline {
+    background-color: #eceff3;
+}
+
+QWidget#chatRow {
+    background-color: transparent;
+}
+
+QLabel#chatTimestamp {
+    padding: 2px 8px;
+    border-radius: 7px;
+    font-size: 11px;
+    color: #6f6f6f;
+    background-color: rgba(255, 255, 255, 0.68);
+}
+
+QLabel#chatBubbleIncoming {
+    padding: 7px 11px;
+    border: 1px solid #d3d4d8;
+    border-radius: 14px;
+    color: #262626;
+    background-color: #ffffff;
+}
+
+QLabel#chatBubbleOutgoing {
+    padding: 7px 11px;
+    border: 1px solid #5f9ff7;
+    border-radius: 14px;
+    color: #ffffff;
+    background-color: #5f9ff7;
+}
 """

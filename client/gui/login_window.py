@@ -27,8 +27,6 @@ class LoginWindow(QWidget):
         self.register_button.setObjectName("secondaryButton")
         self.login_button.setObjectName("primaryButton")
         self.login_button.setDefault(True)
-        self.username_input.returnPressed.connect(self.login_button.click)
-        self.password_input.returnPressed.connect(self.login_button.click)
         button_layout = QHBoxLayout()
         button_layout.addWidget(self.register_button, 1)
         button_layout.addWidget(self.login_button, 1)
