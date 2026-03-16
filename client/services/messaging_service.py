@@ -121,6 +121,14 @@ class MessagingService:
         mark_text = f"Self-destruct timer changed to {selected_option.label}"
         self.messaging_api.request_append_system_mark_to_contact_on_server(self._selected_contact_username, mark_text)
 
+    def get_self_destruct_timer_option_for_selected_contact(self) -> MessageDestructTimerOption:
+        if not self._selected_contact_username:
+            return MessageDestructTimerOption.OFF
+        return self._self_destruct_timer_option_by_username.get(
+            self._selected_contact_username,
+            MessageDestructTimerOption.OFF,
+        )
+
     def subscribe_to_incoming_messages(self, callback: Callable[[str, dict[str, object]], None]) -> None:
         self.messaging_api.subscribe_incoming_message_callback(callback)
 

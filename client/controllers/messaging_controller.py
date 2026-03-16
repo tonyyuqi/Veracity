@@ -50,6 +50,7 @@ class MessagingController:
         if selected_username not in self._username_to_contact_name:
             self.chat_view.set_header("")
             self.chat_view.set_last_seen_at_label("")
+            self.chat_view.set_message_destruct_timer_option(MessageDestructTimerOption.OFF)
             self.chat_view.clear_timeline()
             return
 
@@ -60,6 +61,9 @@ class MessagingController:
         last_seen_text = DatetimeUtils.format_timestamp_text_for_chats(last_seen_at)
         self.chat_view.set_header(title)
         self.chat_view.set_last_seen_at_label(f"Last Seen: {last_seen_text}")
+        self.chat_view.set_message_destruct_timer_option(
+            self.messaging_service.get_self_destruct_timer_option_for_selected_contact(),
+        )
         self.chat_view.clear_timeline()
 
         for item in self.messaging_service.get_selected_contact_chat_items():
