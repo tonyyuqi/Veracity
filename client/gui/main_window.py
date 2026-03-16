@@ -1,13 +1,172 @@
-from PySide6.QtWidgets import QWidget  # pyright: ignore[reportMissingImports]
+from PySide6.QtCore import Qt  # pyright: ignore[reportMissingImports]
+from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
+    QApplication,
+    QHBoxLayout,
+    QSplitter,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from gui.main_window_components.chat_list import MainWindowChatListWidget
+from gui.main_window_components.friend_request_list import MainWindowFriendRequestListWidget
+from gui.main_window_components.message_composer import MainWindowMessageComposerWidget
+from gui.main_window_components.sidebar_widget import MainWindowSidebarSection, MainWindowSidebarWidget
 
 
 class MainWindow(QWidget):
+    MESSAGES_SECTION = MainWindowSidebarSection.MESSAGES
+    CONTACTS_SECTION = MainWindowSidebarSection.CONTACTS
+
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("Veracity Messenger")
+        self.resize(1200, 760)
+        self.setObjectName("mainWindowRoot")
+
+        self.chat_view: QWidget | None = None
+        self.friend_request_view: QWidget | None = None
+
+        self._build_ui()
+
+    def _build_ui(self) -> None:
+        main_layout = QHBoxLayout()
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(0)
+        self.setLayout(main_layout)
+
+        content_splitter = QSplitter(Qt.Orientation.Horizontal)
+        content_splitter.setObjectName("mainContentSplitter")
+        content_splitter.setChildrenCollapsible(False)
+        content_splitter.setHandleWidth(1)
+        main_layout.addWidget(content_splitter)
+
+        self._build_sidebar(content_splitter)
+        self._build_content_panes(content_splitter)
+
+        content_splitter.setStretchFactor(0, 0)
+        content_splitter.setStretchFactor(1, 1)
+        content_splitter.setStretchFactor(2, 2)
+        content_splitter.setSizes([56, 320, 824])
+
+    def _build_sidebar(self, parent_splitter: QSplitter) -> None:
+        self.sidebar = MainWindowSidebarWidget()
+        self.sidebar.bind_messages_clicked(self.show_messages_section)
+        self.sidebar.bind_contacts_clicked(self.show_contacts_section)
+        parent_splitter.addWidget(self.sidebar)
+
+    def _build_content_panes(self, parent_splitter: QSplitter) -> None:
+        self.list_stack = QStackedWidget()
+        self.list_stack.setObjectName("listStack")
+        self.detail_stack = QStackedWidget()
+        self.detail_stack.setObjectName("detailStack")
+
+        self.chat_list_widget = MainWindowChatListWidget()
+        self.friend_request_list_widget = MainWindowFriendRequestListWidget()
+
+        self.list_stack.addWidget(self.chat_list_widget)
+        self.list_stack.addWidget(self.friend_request_list_widget)
+
+        self.message_composer = MainWindowMessageComposerWidget()
+        self.chat_history_container = QWidget()
+        self.chat_history_container.setObjectName("chatHistoryContainer")
+        self.chat_history_layout = QVBoxLayout()
+        self.chat_history_layout.setContentsMargins(0, 0, 0, 0)
+        self.chat_history_layout.setSpacing(0)
+        self.chat_history_container.setLayout(self.chat_history_layout)
+        self.friend_request_detail_container = QWidget()
+        self.friend_request_detail_container.setObjectName("friendRequestDetailContainer")
+        self.friend_request_detail_layout = QVBoxLayout()
+        self.friend_request_detail_layout.setContentsMargins(0, 0, 0, 0)
+        self.friend_request_detail_layout.setSpacing(0)
+        self.friend_request_detail_container.setLayout(self.friend_request_detail_layout)
+        self._set_detail_widget(0, self._build_chat_page_container())
+        self._set_detail_widget(1, self.friend_request_detail_container)
+
+        parent_splitter.addWidget(self.list_stack)
+        parent_splitter.addWidget(self.detail_stack)
+
+    def _set_detail_widget(self, index: int, widget: QWidget) -> None:
+        if self.detail_stack.count() > index:
+            existing_widget = self.detail_stack.widget(index)
+            self.detail_stack.removeWidget(existing_widget)
+            existing_widget.setParent(None)
+            self.detail_stack.insertWidget(index, widget)
+            return
+        self.detail_stack.addWidget(widget)
+
+    def _build_chat_page_container(self) -> QWidget:
+        container = QWidget()
+        container_layout = QVBoxLayout()
+        container_layout.setContentsMargins(0, 0, 0, 0)
+        container_layout.setSpacing(0)
+        container.setLayout(container_layout)
+
+        container_layout.addWidget(self.chat_history_container, 1)
+        container_layout.addWidget(self.message_composer, 0)
+        return container
+
+    def set_chat_view(self, chat_view: QWidget) -> None:
+        if self.chat_view is not None:
+            self.chat_history_layout.removeWidget(self.chat_view)
+            self.chat_view.setParent(None)
+        self.chat_view = chat_view
+        self.chat_history_layout.addWidget(chat_view)
+
+    def set_friend_request_view(self, friend_request_view: QWidget) -> None:
+        if self.friend_request_view is not None:
+            self.friend_request_detail_layout.removeWidget(self.friend_request_view)
+            self.friend_request_view.setParent(None)
+        self.friend_request_view = friend_request_view
+        self.friend_request_detail_layout.addWidget(friend_request_view)
+
+    def set_recent_contacts(self, contact_names: list[str], selected_contact: str = "") -> None:
+        self.chat_list_widget.set_contacts(contact_names, selected_contact)
+ 
+    def set_friend_requests(self, request_texts: list[str]) -> None:
+        self.friend_request_list_widget.set_friend_requests(request_texts)
+
+    def get_messages_search_text(self) -> str:
+        return self.chat_list_widget.get_search_text()
+
+    def get_message_input_text(self) -> str:
+        return self.message_composer.get_message_text()
+
+    def clear_message_input(self) -> None:
+        self.message_composer.clear_message_text()
+
+    def bind_search_changed(self, handler) -> None:
+        self.chat_list_widget.bind_search_changed(handler)
+
+    def bind_contact_selected(self, handler) -> None:
+        self.chat_list_widget.bind_contact_selected(handler)
+
+    def bind_send_message(self, handler) -> None:
+        self.message_composer.bind_send_requested(handler)
+
+    def _show_section_and_sync_all_panes(self, section: MainWindowSidebarSection) -> None:
+        self.sidebar.update_section_button_selection(section)
+        self.list_stack.setCurrentIndex(int(section))
+        self.detail_stack.setCurrentIndex(int(section))
+
+    def show_messages_section(self) -> None:
+        self._show_section_and_sync_all_panes(self.MESSAGES_SECTION)
+
+    def show_contacts_section(self) -> None:
+        self._show_section_and_sync_all_panes(self.CONTACTS_SECTION)
+
+    def set_default_window_size(self) -> None:
+        target_screen = self.screen() or QApplication.primaryScreen()
+        if target_screen is not None:
+            available_geometry = target_screen.availableGeometry()
+            target_width = int(available_geometry.width() * (2 / 3))
+            target_height = int(available_geometry.height() * (2 / 3))
+            target_x = available_geometry.x() + (available_geometry.width() - target_width) // 2
+            target_y = available_geometry.y() + (available_geometry.height() - target_height) // 2
+            self.setGeometry(target_x, target_y, target_width, target_height)
 
     def open(self) -> None:
+        self.set_default_window_size()
         self.show()
-        self.showMaximized()
         self.raise_()
         self.activateWindow()

@@ -1,9 +1,10 @@
 import logging
 
-from services.auth_service import AuthService
 
+from controllers.messaging_controller import MessagingController
 from gui.main_window import MainWindow
 from gui.register_window import RegisterWindow
+from services.auth_service import AuthService
 
 
 logger = logging.getLogger(__name__)
@@ -15,10 +16,13 @@ class AuthController:
         self.login_window = None
         self.register_window = None
         self.main_window = None
+        self.messaging_controller = None
 
     def bind(self, login_window) -> None:
         self.login_window = login_window
         self.login_window.login_button.clicked.connect(self.handle_login)
+        self.login_window.username_input.returnPressed.connect(self.handle_login)
+        self.login_window.password_input.returnPressed.connect(self.handle_login)
         self.login_window.register_button.clicked.connect(self.handle_open_register_window)
 
     def handle_login(self) -> None:
@@ -32,6 +36,8 @@ class AuthController:
         if is_success:
             if self.main_window is None:
                 self.main_window = MainWindow()
+                self.messaging_controller = MessagingController()
+                self.messaging_controller.bind(self.main_window)
             self.main_window.open()
             self.login_window.close()
 
