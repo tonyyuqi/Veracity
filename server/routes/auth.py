@@ -17,8 +17,9 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/register", response_model=RegisterResponse, status_code=201)
-def register(req: RegisterRequest):
-    return register_user(req)
+def register(req: RegisterRequest, request: Request):
+    client_ip = request.client.host if request.client else None
+    return register_user(req, client_ip)
 
 
 @router.post("/login", response_model=LoginResponse)

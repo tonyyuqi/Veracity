@@ -1,8 +1,8 @@
 """
-Login throttling.
+Fixed-window throttling.
 
-We implement throttling (rate limiting) as a simple fixed window:
-- The window starts at first failure, lazily expired once window_seconds elapsed.
+We implement rate limiting as simple fixed window:
+- The window starts at first recorded attempt, lazily expired once window_seconds elapsed.
 - The window registry (`_buckets`) is keyed by (username, client IP address)
 - The window registry is stored in memory and does NOT persist over restarts
 - The window registry is made thread-safe with _lock
@@ -34,11 +34,11 @@ class FixedWindowRateLimiter:
                 return False
             return count >= self.attempts
 
-    def record_failure(self, key: tuple[str, str]) -> None:
+    def record_attempt(self, key: tuple[str, str]) -> None:
         with self._lock:
             now = self._now()
             window_start, count = self._buckets.get(key, (now, 0))
-            if now - window_start >= self.window_seconds: # if expired
+            if now - window_start >= self.window_seconds:
                 window_start, count = now, 0
             self._buckets[key] = (window_start, count + 1)
 
@@ -53,6 +53,12 @@ class FixedWindowRateLimiter:
     @staticmethod
     def _now() -> float:
         return datetime.now(timezone.utc).timestamp()
+
+
+register_rate_limiter = FixedWindowRateLimiter(
+    attempts=cfg.auth.register_rate_limit_attempts,
+    window_seconds=cfg.auth.register_rate_limit_window_seconds,
+)
 
 
 login_rate_limiter = FixedWindowRateLimiter(

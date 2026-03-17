@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
+from sqlalchemy import delete, select
 
 from database import get_session
 from models import Device, OneTimePrekey, SignedPreKey, User
@@ -106,6 +107,24 @@ def upload_onetime_prekeys(
         return OneTimePrekeyUploadResponse(uploaded=len(req.opk_pubs))
 
 
+def _claim_onetime_prekey(session, device_id: str):
+    claim_stmt = (
+        delete(OneTimePrekey)
+        .where(
+            OneTimePrekey.id
+            == (
+                select(OneTimePrekey.id)
+                .where(OneTimePrekey.device_id == device_id)
+                .order_by(OneTimePrekey.created_at.asc(), OneTimePrekey.id.asc())
+                .limit(1)
+                .scalar_subquery()
+            )
+        )
+        .returning(OneTimePrekey.id, OneTimePrekey.public_key)
+    )
+    return session.execute(claim_stmt).one_or_none()
+
+
 def claim_key_bundle(username: str) -> KeyBundleResponse:
     canonical_username = username.lower()
 
@@ -126,19 +145,13 @@ def claim_key_bundle(username: str) -> KeyBundleResponse:
         if signed_prekey is None:
             raise _key_bundle_not_found()
 
-        onetime_prekey = (
-            session.query(OneTimePrekey)
-            .filter_by(device_id=device.id)
-            .order_by(OneTimePrekey.created_at.asc(), OneTimePrekey.id.asc())
-            .first()
-        )
+        claimed_onetime_prekey = _claim_onetime_prekey(session, device.id)
 
         opk_id = None
         opk_pub = None
-        if onetime_prekey is not None:
-            opk_id = onetime_prekey.id
-            opk_pub = onetime_prekey.public_key
-            session.delete(onetime_prekey)
+        if claimed_onetime_prekey is not None:
+            opk_id = claimed_onetime_prekey.id
+            opk_pub = claimed_onetime_prekey.public_key
 
         return KeyBundleResponse(
             device_id=device.id,

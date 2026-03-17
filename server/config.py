@@ -46,6 +46,8 @@ class AuthConfig(BaseModel):
     totp_period_seconds: int = Field(default=30, ge=30)
     totp_digits: int = Field(default=6, ge=6, le=8)
     totp_window_steps: int = Field(default=1, ge=0, le=2)
+    register_rate_limit_attempts: int = Field(default=5, ge=1)
+    register_rate_limit_window_seconds: int = Field(default=300, ge=1)
     login_rate_limit_attempts: int = Field(default=5, ge=1)
     login_rate_limit_window_seconds: int = Field(default=300, ge=1)
 
