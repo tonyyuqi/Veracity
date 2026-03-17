@@ -1,13 +1,3 @@
-"""
-Centralized configuration — loads from config.toml, exports a `cfg` singleton.
-
-Usage anywhere in the codebase:
-    from config import cfg
-    cfg.app.verbose
-    cfg.database.echo
-    cfg.argon2.memory_cost
-"""
-
 import tomllib
 from pathlib import Path
 
