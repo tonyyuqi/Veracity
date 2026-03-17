@@ -30,12 +30,12 @@ class AuthController:
         username, password = self.login_window.get_credentials()
         is_success, message = self.auth_service.login(username, password)
         if is_success:
-            logger.info("Login succeeded for user: %s", username.strip())
+            logger.info("Login succeeded for user: %s", username)
         self.login_window.display_auth_result(is_success, message)
         if is_success:
             if self.main_window is None:
                 self.main_window = MainWindow()
-                self.messaging_controller = MessagingController()
+                self.messaging_controller = MessagingController(logged_in_username=self.auth_service.logged_in_username)
                 self.messaging_controller.bind(self.main_window)
             self.main_window.open()
             self.login_window.close()

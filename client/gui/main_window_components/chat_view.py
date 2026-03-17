@@ -13,8 +13,10 @@ from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QVBoxLayout,
     QWidget,
 )
+from models.any_message import AnyMessage
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from styles.icon_loader import load_icon
+from utils.datetime_utils import DatetimeUtils
 
 
 class MainWindowChatView(QWidget):
@@ -136,7 +138,8 @@ class MainWindowChatView(QWidget):
             if widget is not None:
                 widget.deleteLater()
 
-    def add_timestamp(self, text: str) -> None:
+    def add_timestamp(self, msg: AnyMessage) -> None:
+        text = DatetimeUtils.format_timestamp_text_for_chats(msg.sent_at)
         timestamp_label = QLabel(text)
         timestamp_label.setObjectName("chatTimestamp")
 
@@ -152,8 +155,8 @@ class MainWindowChatView(QWidget):
 
         self.timeline_layout.addWidget(row)
 
-    def add_system_mark(self, system_mark_text: str) -> None:
-        system_mark_label = QLabel(system_mark_text)
+    def add_system_mark(self, msg: AnyMessage) -> None:
+        system_mark_label = QLabel(str(msg.data_payload or ""))
         system_mark_label.setObjectName("chatSystemMark")
 
         row = QWidget()
@@ -168,13 +171,12 @@ class MainWindowChatView(QWidget):
 
         self.timeline_layout.addWidget(row)
 
-    def add_message(
-        self,
-        message_text: str,
-        is_outgoing: bool = False,
-        message_id: str = "",  # TODO: message_id
-        status: str = "Sent",
-    ) -> None:
+    def add_message(self, msg: AnyMessage, is_outgoing: bool) -> None:
+        payload = msg.data_payload if isinstance(msg.data_payload, dict) else {}
+        message_text = str(payload.get("text", ""))
+        message_id = str(payload.get("message_id", ""))
+        status = "Read" if msg.is_seen else "Sent"
+
         bubble = QLabel(message_text)
         bubble.setObjectName("chatBubbleOutgoing" if is_outgoing else "chatBubbleIncoming")
         bubble.ensurePolished()

@@ -2,14 +2,16 @@ from PySide6.QtWidgets import QWidget  # pyright: ignore[reportMissingImports]
 
 from gui.main_window_components.chat_view import MainWindowChatView
 from gui.main_window import MainWindow
+from models.any_message import AnyMessage
 from services.messaging_service import MessagingService
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from utils.datetime_utils import DatetimeUtils
 
 
 class MessagingController:
-    def __init__(self, messaging_service: MessagingService = None) -> None:
-        self.messaging_service = messaging_service or MessagingService()
+    def __init__(self, logged_in_username: str = "", messaging_service: MessagingService = None) -> None:
+        self._logged_in_username = logged_in_username
+        self.messaging_service = messaging_service or MessagingService(logged_in_username=logged_in_username)
         self.main_window: MainWindow | None = None
         self.chat_view: MainWindowChatView | None = None
         self._contact_name_to_username: dict[str, str] = {}
@@ -33,7 +35,7 @@ class MessagingController:
         self._load_selected_contact_chat()
         self.messaging_service.start_receiving_incoming_messages()
 
-    def _refresh_ui_for_incoming_message(self, _username: str, _message: dict[str, object]) -> None:
+    def _refresh_ui_for_incoming_message(self, _username: str, _message: AnyMessage) -> None:
         if self.main_window is None:
             return
         self._refresh_contacts_list(self._active_search_filter_text)
@@ -70,27 +72,18 @@ class MessagingController:
         last_seen_text = DatetimeUtils.format_timestamp_text_for_chats(last_seen_at)
         self.chat_view.set_header(title)
         self.chat_view.set_last_seen_at_label(f"Last Seen: {last_seen_text}")
-        self.chat_view.set_message_destruct_timer_option(
-            self.messaging_service.get_self_destruct_timer_option_for_selected_contact(),
-        )
+        self.chat_view.set_message_destruct_timer_option(self.messaging_service.get_self_destruct_timer_option_for_selected_contact())
         self.chat_view.clear_timeline()
 
         for item in self.messaging_service.get_selected_contact_chat_items():
-            item_type = str(item.get("type", ""))
-            text = str(item.get("text", ""))
-            if item_type == "timestamp":
-                self.chat_view.add_timestamp(text)
+            if item.type == "timestamp":
+                self.chat_view.add_timestamp(item)
                 continue
-            if item_type == "message":
-                self.chat_view.add_message(
-                    message_text=text,
-                    is_outgoing=bool(item.get("is_outgoing", False)),
-                    message_id=str(item.get("message_id", "")),
-                    status=str(item.get("status", "Sent")),
-                )
+            if item.type == "message":
+                self.chat_view.add_message(item, is_outgoing=item.is_outgoing(self._logged_in_username))
                 continue
-            if item_type == "system_mark":
-                self.chat_view.add_system_mark(text)
+            if item.type == "system_mark":
+                self.chat_view.add_system_mark(item)
         self.chat_view.add_bottom_spacing()
         self.chat_view.scroll_to_bottom()
 
