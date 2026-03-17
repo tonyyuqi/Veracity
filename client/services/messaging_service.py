@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Callable
 
 from configs import Configs
-from models.any_message import AnyMessage
+from models.any_message import AnyMessage, AnyMessageType
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from protocol.messaging_protocol import MessagingProtocol
 
@@ -87,11 +87,11 @@ class MessagingService:
 
             if previous_sent_at is None:
                 chat_items.append(AnyMessage(
-                    type="timestamp", sent_from="", sent_at=current_sent_at, receiver="", seq=0,
+                    type=AnyMessageType.TIMESTAMP, sent_from="", sent_at=current_sent_at, receiver="", seq=0,
                 ))
             elif current_sent_at - previous_sent_at >= Configs.CHAT_TIMESTAMP_INSERTION_THRESHOLD:
                 chat_items.append(AnyMessage(
-                    type="timestamp", sent_from="", sent_at=current_sent_at, receiver="", seq=0,
+                    type=AnyMessageType.TIMESTAMP, sent_from="", sent_at=current_sent_at, receiver="", seq=0,
                 ))
 
             chat_items.append(message)

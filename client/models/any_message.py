@@ -2,12 +2,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
+
+
+class AnyMessageType(StrEnum):
+    MESSAGE = "message"
+    TIMESTAMP = "timestamp"
+    SYSTEM_MARK = "system_mark"
 
 
 @dataclass(slots=True)
 class AnyMessage:
-    type: str
+    type: AnyMessageType
     sent_from: str
     sent_at: datetime
     receiver: str
@@ -42,7 +49,7 @@ class AnyMessage:
             raise ValueError("Invalid sent_at value in message payload.")
 
         return cls(
-            type=str(raw_message.get("type", "")),
+            type=AnyMessageType(str(raw_message.get("type", "message"))),
             sent_from=str(raw_message.get("sent_from", "")),
             sent_at=sent_at,
             receiver=str(raw_message.get("receiver", "")),

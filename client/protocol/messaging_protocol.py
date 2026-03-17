@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Callable
 
-from models.any_message import AnyMessage
+from models.any_message import AnyMessage, AnyMessageType
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from network.messaging_api import MessagingAPI
 from utils.datetime_utils import DatetimeUtils
@@ -126,14 +126,14 @@ class MessagingProtocol:
 
     def _dict_to_any_message(self, item: dict[str, object], contact_username: str) -> AnyMessage:
         sent_at = DatetimeUtils.parse_iso_datetime_or_none(str(item.get("sent_at", ""))) or datetime.now()
-        item_type = str(item.get("type", ""))
+        item_type_str = str(item.get("type", ""))
 
-        if item_type == "message":
+        if item_type_str == "message":
             is_outgoing = bool(item.get("is_outgoing", False))
             sent_from = self._logged_in_username if is_outgoing else contact_username
             receiver = contact_username if is_outgoing else self._logged_in_username
             return AnyMessage(
-                type="message",
+                type=AnyMessageType.MESSAGE,
                 sent_from=sent_from,
                 sent_at=sent_at,
                 receiver=receiver,
@@ -147,7 +147,7 @@ class MessagingProtocol:
             )
 
         return AnyMessage(
-            type=item_type,
+            type=AnyMessageType(item_type_str),
             sent_from="",
             sent_at=sent_at,
             receiver="",
