@@ -25,7 +25,22 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(256))
     otp_secret: Mapped[str] = mapped_column(String(32))
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
+    sessions: Mapped[list["Session"]] = relationship(back_populates="user")
     devices: Mapped[list["Device"]] = relationship(back_populates="user")
+
+
+class Session(Base):
+    __tablename__ = "sessions"
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
+    expires_at: Mapped[datetime] = mapped_column()
+    revoked_at: Mapped[datetime | None] = mapped_column(default=None)
+    last_used_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
+
+    user: Mapped["User"] = relationship(back_populates="sessions")
 
 
 class Device(Base):
