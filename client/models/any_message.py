@@ -1,0 +1,53 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+
+@dataclass(slots=True)
+class AnyMessage:
+    type: str
+    sent_from: str
+    sent_at: datetime
+    receiver: str
+    seq: int
+    ttl: int | None = None
+    is_seen: bool = False
+    data_payload: Any = None
+
+    def is_outgoing(self, logged_in_user_id: str) -> bool:
+        return self.sent_from == logged_in_user_id
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "type": self.type,
+            "sent_from": self.sent_from,
+            "sent_at": self.sent_at.isoformat(),
+            "receiver": self.receiver,
+            "seq": self.seq,
+            "ttl": self.ttl,
+            "is_seen": self.is_seen,
+            "data_payload": self.data_payload,
+        }
+
+    @classmethod
+    def from_dict(cls, raw_message: dict[str, Any]) -> "AnyMessage":
+        sent_at_raw = raw_message.get("sent_at")
+        if isinstance(sent_at_raw, datetime):
+            sent_at = sent_at_raw
+        elif isinstance(sent_at_raw, str):
+            sent_at = datetime.fromisoformat(sent_at_raw)
+        else:
+            raise ValueError("Invalid sent_at value in message payload.")
+
+        return cls(
+            type=str(raw_message.get("type", "")),
+            sent_from=str(raw_message.get("sent_from", "")),
+            sent_at=sent_at,
+            receiver=str(raw_message.get("receiver", "")),
+            seq=int(raw_message.get("seq", 0)),
+            ttl=int(raw_message["ttl"]) if raw_message.get("ttl") is not None else None,
+            is_seen=bool(raw_message.get("is_seen", False)),
+            data_payload=raw_message.get("data_payload"),
+        )
