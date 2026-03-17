@@ -1,0 +1,116 @@
+"""
+Database models for Project Veracity server.
+SQLAlchemy 2.0+ Declarative style with Mapped type annotations.
+
+All persisted public keys and signatures are stored as padded standard Base64
+strings.
+"""
+
+from datetime import datetime, timezone
+import uuid
+
+from sqlalchemy import ForeignKey, Index, String, UniqueConstraint, text
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=lambda: str(uuid.uuid4()))
+    username: Mapped[str] = mapped_column(String(30), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(256))
+    otp_secret: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
+    sessions: Mapped[list["Session"]] = relationship(back_populates="user")
+    devices: Mapped[list["Device"]] = relationship(back_populates="user")
+
+
+class Session(Base):
+    __tablename__ = "sessions"
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
+    expires_at: Mapped[datetime] = mapped_column()
+    revoked_at: Mapped[datetime | None] = mapped_column(default=None)
+    last_used_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
+
+    user: Mapped["User"] = relationship(back_populates="sessions")
+
+
+class Device(Base):
+    __tablename__ = "devices"
+    # Equivalent SQL:
+    #   CREATE UNIQUE INDEX uq_devices_active_user
+    #   ON devices(user_id) WHERE is_active = 1;
+    # Effect: at most one active device per user.
+    __table_args__ = (
+        Index(
+            "uq_devices_active_user",
+            "user_id",
+            unique=True,
+            sqlite_where=text("is_active = 1"),
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    is_active: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
+    last_seen_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
+
+    # X25519 public keys are stored as padded standard Base64 strings (44 chars).
+    ik_pub: Mapped[str] = mapped_column(String(44))
+
+    user: Mapped["User"] = relationship(back_populates="devices")
+    signed_prekeys: Mapped[list["SignedPreKey"]] = relationship(back_populates="device")
+    onetime_prekeys: Mapped[list["OneTimePrekey"]] = relationship(back_populates="device")
+
+
+class SignedPreKey(Base):
+    __tablename__ = "signed_prekeys"
+    # Equivalent SQL:
+    #   CREATE UNIQUE INDEX uq_signed_prekeys_current_device
+    #   ON signed_prekeys(device_id) WHERE is_current = 1;
+    # Effect: at most one current signed prekey per device.
+    __table_args__ = (
+        Index(
+            "uq_signed_prekeys_current_device",
+            "device_id",
+            unique=True,
+            sqlite_where=text("is_current = 1"),
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=lambda: str(uuid.uuid4()))
+    device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), index=True)
+    public_key: Mapped[str] = mapped_column(String(44))
+    signature: Mapped[str] = mapped_column(String(88))
+    is_current: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
+    replaced_at: Mapped[datetime | None] = mapped_column(default=None)
+
+    device: Mapped["Device"] = relationship(back_populates="signed_prekeys")
+
+
+class OneTimePrekey(Base):
+    __tablename__ = "onetime_prekeys"
+    __table_args__ = (
+        UniqueConstraint(
+            "device_id",
+            "public_key",
+            name="uq_onetime_prekeys_device_public_key",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=lambda: str(uuid.uuid4()))
+    device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), index=True)
+    public_key: Mapped[str] = mapped_column(String(44))
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
+
+    device: Mapped["Device"] = relationship(back_populates="onetime_prekeys")
