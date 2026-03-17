@@ -332,7 +332,7 @@ QWidget#chatRow {
 }
 
 QLabel#chatTimestamp,
-QLabel#chatSystemMark {
+QLabel#chatDestructTimerUpdateMark {
     padding: 2px 8px;
     border-radius: 7px;
     font-size: 11px;

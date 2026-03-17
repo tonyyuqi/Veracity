@@ -4,7 +4,6 @@ from datetime import datetime
 from typing import Callable
 
 from PySide6.QtCore import QTimer  # pyright: ignore[reportMissingImports]
-from models.message_destruct_timer_option import MessageDestructTimerOption
 
 try:
     from mock_data.mock_conversation_data import MOCK_CONVERSATION_DATA
@@ -31,7 +30,7 @@ class MessagingAPI:
         self._next_message_index_by_contact: dict[str, int] = {}
         self._new_message_callbacks: list[Callable[[str, dict[str, object]], None]] = []
         self._message_status_callbacks: list[Callable[[str, str], None]] = []
-        self._message_destruct_timer_callbacks: list[Callable[[str, MessageDestructTimerOption], None]] = []
+        self._message_destruct_timer_callbacks: list[Callable[[str, int | None], None]] = []
         self._server_push_timer: QTimer | None = None
         self._incoming_message_templates_by_contact: dict[str, list[str]] = dict(MOCK_INCOMING_MESSAGE_TEMPLATES_BY_CONTACT)
 
@@ -98,7 +97,7 @@ class MessagingAPI:
         self._simulate_read_receipt(message_id)
 
     # TODO: implement this method when real APIs are implemented
-    def request_append_system_mark_to_contact_on_server(self, username: str, mark_text: str) -> None:
+    def request_append_destruct_timer_update_to_contact_on_server(self, username: str, ttl: int | None) -> None:
         conversation = self._conversation_data_by_username.get(username)
         if not isinstance(conversation, dict):
             return
@@ -108,8 +107,8 @@ class MessagingAPI:
             return
 
         items.append({
-            "type": "system_mark",
-            "text": mark_text,
+            "type": "destruct_timer_update",
+            "ttl": ttl,
             "sent_at": datetime.now().replace(microsecond=0).isoformat(),
         })
 
@@ -123,17 +122,17 @@ class MessagingAPI:
             return
         self._message_status_callbacks.append(callback)
 
-    def subscribe_message_destruct_timer_callback(self, callback: Callable[[str, MessageDestructTimerOption], None]) -> None:
+    def subscribe_message_destruct_timer_callback(self, callback: Callable[[str, int | None], None]) -> None:
         if callback in self._message_destruct_timer_callbacks:
             return
         self._message_destruct_timer_callbacks.append(callback)
 
     # TODO: replace this simulation helper when real socket events are wired.
-    def simulate_message_destruct_timer_update(self, username: str, option: MessageDestructTimerOption) -> None:
+    def simulate_message_destruct_timer_update(self, username: str, ttl: int | None) -> None:
         if username not in self._conversation_data_by_username:
             return
         for callback in list(self._message_destruct_timer_callbacks):
-            callback(username, option)
+            callback(username, ttl)
 
     # TODO: delete this method when real APIs are implemented
     def _simulate_read_receipt(self, message_id: str) -> None:

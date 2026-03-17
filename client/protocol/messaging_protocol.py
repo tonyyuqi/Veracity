@@ -24,9 +24,9 @@ class MessagingProtocol:
         self._message_status_callbacks: list[Callable[[str, str], None]] = []
         self._destruct_timer_callbacks: list[Callable[[str, MessageDestructTimerOption], None]] = []
 
-        self._api.subscribe_incoming_message_callback(self._on_network_incoming_message)
-        self._api.subscribe_message_status_callback(self._on_network_message_status)
-        self._api.subscribe_message_destruct_timer_callback(self._on_network_destruct_timer)
+        self._api.subscribe_incoming_message_callback(self._on_network_message_received)
+        self._api.subscribe_message_status_callback(self._on_network_message_status_changed)
+        self._api.subscribe_message_destruct_timer_callback(self._on_network_destruct_timer_updated)
 
     # service layer query interface
 
@@ -65,7 +65,7 @@ class MessagingProtocol:
         messages: list[AnyMessage] = []
         for item in raw_items:
             item_type = str(item.get("type", ""))
-            if item_type in {"message", "system_mark"}:
+            if item_type in {"message", "destruct_timer_update"}:
                 messages.append(self._dict_to_any_message(item, contact_username))
         return messages
 
@@ -77,16 +77,15 @@ class MessagingProtocol:
     def send_message(self, contact_username: str, message_text: str) -> None:
         self._api.request_send_message_to_contact_on_server(contact_username, message_text)
 
-    def append_system_mark(self, contact_username: str, mark_text: str) -> None:
-        self._api.request_append_system_mark_to_contact_on_server(contact_username, mark_text)
+    def append_destruct_timer_update(self, contact_username: str, option: MessageDestructTimerOption) -> None:
+        self._api.request_append_destruct_timer_update_to_contact_on_server(contact_username, option.ttl_seconds)
 
     def set_destruct_timer_option(self, username: str, option: MessageDestructTimerOption) -> bool:
-        current = self._destruct_timer_option_by_username.get(username, MessageDestructTimerOption.OFF)
-        if option == current:
+        current_option = self._destruct_timer_option_by_username.get(username, MessageDestructTimerOption.OFF)
+        if option == current_option:
             return False
         self._destruct_timer_option_by_username[username] = option
-        mark_text = f"Self-destruct timer changed to {option.label}"
-        self._api.request_append_system_mark_to_contact_on_server(username, mark_text)
+        self._api.request_append_destruct_timer_update_to_contact_on_server(username, option.ttl_seconds)
         return True
 
     def start_receiving(self) -> None:
@@ -94,30 +93,31 @@ class MessagingProtocol:
 
     # MARK: service layer callback registration
 
-    def subscribe_incoming_message(self, callback: Callable[[str, AnyMessage], None]) -> None:
+    def subscribe_to_incoming_messages(self, callback: Callable[[str, AnyMessage], None]) -> None:
         if callback not in self._incoming_message_callbacks:
             self._incoming_message_callbacks.append(callback)
 
-    def subscribe_message_status(self, callback: Callable[[str, str], None]) -> None:
+    def subscribe_to_message_status_changes(self, callback: Callable[[str, str], None]) -> None:
         if callback not in self._message_status_callbacks:
             self._message_status_callbacks.append(callback)
 
-    def subscribe_destruct_timer(self, callback: Callable[[str, MessageDestructTimerOption], None]) -> None:
+    def subscribe_to_destruct_timer_updates(self, callback: Callable[[str, MessageDestructTimerOption], None]) -> None:
         if callback not in self._destruct_timer_callbacks:
             self._destruct_timer_callbacks.append(callback)
 
     # MARK: network layer event handlers
 
-    def _on_network_incoming_message(self, username: str, raw: dict[str, object]) -> None:
+    def _on_network_message_received(self, username: str, raw: dict[str, object]) -> None:
         message = self._dict_to_any_message(raw, username)
         for callback in list(self._incoming_message_callbacks):
             callback(username, message)
 
-    def _on_network_message_status(self, message_id: str, status: str) -> None:
+    def _on_network_message_status_changed(self, message_id: str, status: str) -> None:
         for callback in list(self._message_status_callbacks):
             callback(message_id, status)
 
-    def _on_network_destruct_timer(self, username: str, option: MessageDestructTimerOption) -> None:
+    def _on_network_destruct_timer_updated(self, username: str, ttl: int | None) -> None:
+        option = MessageDestructTimerOption.from_ttl_seconds(ttl)
         self._destruct_timer_option_by_username[username] = option
         for callback in list(self._destruct_timer_callbacks):
             callback(username, option)
@@ -132,13 +132,14 @@ class MessagingProtocol:
             is_outgoing = bool(item.get("is_outgoing", False))
             sent_from = self._logged_in_username if is_outgoing else contact_username
             receiver = contact_username if is_outgoing else self._logged_in_username
+            raw_ttl = item.get("ttl")
             return AnyMessage(
                 type=AnyMessageType.MESSAGE,
                 sent_from=sent_from,
                 sent_at=sent_at,
                 receiver=receiver,
                 seq=0,
-                ttl=int(item["ttl"]) if item.get("ttl") is not None else None,
+                ttl=MessageDestructTimerOption.from_ttl_seconds(int(raw_ttl)) if raw_ttl is not None else None,
                 is_seen=item.get("status") == "Read" or bool(item.get("is_seen", False)),
                 data_payload={
                     "text": str(item.get("text", "")),
@@ -146,11 +147,12 @@ class MessagingProtocol:
                 },
             )
 
+        raw_ttl = item.get("ttl")
         return AnyMessage(
             type=AnyMessageType(item_type_str),
             sent_from="",
             sent_at=sent_at,
             receiver="",
             seq=0,
-            data_payload=str(item.get("text", "")),
+            ttl=MessageDestructTimerOption.from_ttl_seconds(int(raw_ttl)) if raw_ttl is not None else None,
         )

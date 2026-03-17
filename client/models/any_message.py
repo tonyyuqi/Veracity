@@ -5,11 +5,13 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
+from models.message_destruct_timer_option import MessageDestructTimerOption
+
 
 class AnyMessageType(StrEnum):
     MESSAGE = "message"
     TIMESTAMP = "timestamp"
-    SYSTEM_MARK = "system_mark"
+    DESTRUCT_TIMER_UPDATE = "destruct_timer_update"
 
 
 @dataclass(slots=True)
@@ -19,7 +21,7 @@ class AnyMessage:
     sent_at: datetime
     receiver: str
     seq: int
-    ttl: int | None = None
+    ttl: MessageDestructTimerOption | None = None
     is_seen: bool = False
     data_payload: Any = None
 
@@ -33,7 +35,7 @@ class AnyMessage:
             "sent_at": self.sent_at.isoformat(),
             "receiver": self.receiver,
             "seq": self.seq,
-            "ttl": self.ttl,
+            "ttl": self.ttl.ttl_seconds if self.ttl else None,
             "is_seen": self.is_seen,
             "data_payload": self.data_payload,
         }
@@ -54,7 +56,13 @@ class AnyMessage:
             sent_at=sent_at,
             receiver=str(raw_message.get("receiver", "")),
             seq=int(raw_message.get("seq", 0)),
-            ttl=int(raw_message["ttl"]) if raw_message.get("ttl") is not None else None,
+            ttl=cls._parse_ttl(raw_message.get("ttl")),
             is_seen=bool(raw_message.get("is_seen", False)),
             data_payload=raw_message.get("data_payload"),
         )
+
+    @staticmethod
+    def _parse_ttl(raw_ttl: Any) -> MessageDestructTimerOption | None:
+        if raw_ttl is None:
+            return None
+        return MessageDestructTimerOption.from_ttl_seconds(int(raw_ttl))
