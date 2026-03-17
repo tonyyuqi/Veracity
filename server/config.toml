@@ -18,3 +18,12 @@ hash_len = 32          # bytes
 iterations = 1         # time cost  (t)
 lanes = 1              # parallelism (p)
 memory_cost = 47104    # KiB — 46 MiB (m)
+
+[auth]
+session_ttl_seconds = 86400
+token_bytes = 32
+totp_period_seconds = 30
+totp_digits = 6
+totp_window_steps = 1
+login_rate_limit_attempts = 5
+login_rate_limit_window_seconds = 300

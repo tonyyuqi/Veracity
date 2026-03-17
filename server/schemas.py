@@ -2,6 +2,9 @@
 Pydantic schemas for API request/response validation.
 """
 
+from datetime import datetime
+
+from config import cfg
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 USERNAME_PATTERN = r"^[a-zA-Z0-9_]+$"
@@ -43,3 +46,40 @@ class RegisterRequest(BaseModel):
 class RegisterResponse(BaseModel):
     user_id: str
     otp_uri: str  # otpauth://totp/...
+
+
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    username: str = Field(
+        min_length=3,
+        max_length=20,
+        pattern=USERNAME_PATTERN,
+        description="Username must be alphanumeric, length: [3, 20]",
+    )
+    password: SecretStr = Field(min_length=8, max_length=128)
+    otp: str = Field(
+        min_length=cfg.auth.totp_digits,
+        max_length=cfg.auth.totp_digits,
+        description=f"{cfg.auth.totp_digits}-digit TOTP code",
+    )
+
+    @field_validator("username")
+    @classmethod
+    def canonicalize_username(cls, v: str) -> str:
+        return v.lower()
+
+    @field_validator("otp")
+    @classmethod
+    def otp_digits_only(cls, v: str) -> str:
+        if not v.isdigit():
+            raise ValueError("must contain digits only")
+        return v
+
+
+class LoginResponse(BaseModel):
+    access_token: str
+    token_type: str
+    expires_at: datetime
+    user_id: str
+    username: str

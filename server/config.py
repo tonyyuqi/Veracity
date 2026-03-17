@@ -38,12 +38,25 @@ class Argon2Config(BaseModel):
     memory_cost: int = Field(default=47104, ge=19456)  # OWASP floor: 19 MiB
 
 
+class AuthConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    session_ttl_seconds: int = Field(default=86400, ge=60)
+    token_bytes: int = Field(default=32, ge=16)
+    totp_period_seconds: int = Field(default=30, ge=30)
+    totp_digits: int = Field(default=6, ge=6, le=8)
+    totp_window_steps: int = Field(default=1, ge=0, le=2)
+    login_rate_limit_attempts: int = Field(default=5, ge=1)
+    login_rate_limit_window_seconds: int = Field(default=300, ge=1)
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     app: AppConfig = AppConfig()
     database: DatabaseConfig = DatabaseConfig()
     argon2: Argon2Config = Argon2Config()
+    auth: AuthConfig = AuthConfig()
 
 
 def _load_config() -> Config:
