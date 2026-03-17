@@ -2,7 +2,7 @@ from PySide6.QtWidgets import QWidget  # pyright: ignore[reportMissingImports]
 
 from gui.main_window_components.chat_view import MainWindowChatView
 from gui.main_window import MainWindow
-from models.any_message import AnyMessage
+from models.any_message import AnyMessage, AnyMessageType
 from services.messaging_service import MessagingService
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from utils.datetime_utils import DatetimeUtils
@@ -76,13 +76,13 @@ class MessagingController:
         self.chat_view.clear_timeline()
 
         for item in self.messaging_service.get_selected_contact_chat_items():
-            if item.type == "timestamp":
+            if item.type == AnyMessageType.TIMESTAMP:
                 self.chat_view.add_timestamp(item)
                 continue
-            if item.type == "message":
+            if item.type == AnyMessageType.MESSAGE:
                 self.chat_view.add_message(item, is_outgoing=item.is_outgoing(self._logged_in_username))
                 continue
-            if item.type == "system_mark":
+            if item.type == AnyMessageType.SYSTEM_MARK:
                 self.chat_view.add_system_mark(item)
         self.chat_view.add_bottom_spacing()
         self.chat_view.scroll_to_bottom()
