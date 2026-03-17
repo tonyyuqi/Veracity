@@ -2,6 +2,7 @@ import logging
 
 from controllers.messaging_controller import MessagingController
 from gui.main_window import MainWindow
+from gui.otp_window import OTPWindow
 from gui.register_window import RegisterWindow
 from services.auth_service import AuthService
 
@@ -14,31 +15,75 @@ class AuthController:
         self.auth_service = auth_service or AuthService()
         self.login_window = None
         self.register_window = None
+        self.otp_window = None
         self.main_window = None
         self.messaging_controller = None
+        self._pending_username = ""
+        self._pending_password = ""
 
     def bind(self, login_window) -> None:
         self.login_window = login_window
-        self.login_window.login_button.clicked.connect(self.handle_login)
-        self.login_window.username_input.returnPressed.connect(self.handle_login)
-        self.login_window.password_input.returnPressed.connect(self.handle_login)
+        self.login_window.login_button.clicked.connect(self.handle_login_window_proceed)
+        self.login_window.username_input.returnPressed.connect(self.handle_login_window_proceed)
+        self.login_window.password_input.returnPressed.connect(self.handle_login_window_proceed)
         self.login_window.register_button.clicked.connect(self.handle_open_register_window)
 
-    def handle_login(self) -> None:
+    def handle_login_window_proceed(self) -> None:
         if self.login_window is None:
             return
         username, password = self.login_window.get_credentials()
-        is_success, message = self.auth_service.login(username, password)
-        if is_success:
-            logger.info("Login succeeded for user: %s", username)
-        self.login_window.display_auth_result(is_success, message)
-        if is_success:
-            if self.main_window is None:
-                self.main_window = MainWindow()
-                self.messaging_controller = MessagingController(logged_in_username=self.auth_service.logged_in_username)
-                self.messaging_controller.bind(self.main_window)
-            self.main_window.open()
-            self.login_window.close()
+        username = username.strip()
+        if not username or not password:
+            self.login_window.display_auth_result(False, "Username and password are required.")
+            return
+        self._pending_username = username
+        self._pending_password = password
+        self.handle_open_otp_window()
+
+    def handle_open_otp_window(self) -> None:
+        if self.login_window is None:
+            return
+        if self.otp_window is None:
+            self.otp_window = OTPWindow()
+            self.otp_window.back_button.clicked.connect(self.handle_back_to_login_window_from_otp_window)
+            self.otp_window.continue_button.clicked.connect(self.handle_login_from_otp)
+        self.otp_window.clear_otp()
+        self.otp_window.show()
+        self.otp_window.raise_()
+        self.otp_window.activateWindow()
+        self.login_window.close()
+
+    def handle_back_to_login_window_from_otp_window(self) -> None:
+        if self.login_window is None or self.otp_window is None:
+            return
+        self._pending_username = ""
+        self._pending_password = ""
+        self.otp_window.close()
+        self.login_window.show()
+        self.login_window.raise_()
+        self.login_window.activateWindow()
+
+    def handle_login_from_otp(self) -> None:
+        if self.otp_window is None:
+            return
+        otp_code = self.otp_window.get_otp().strip()
+        if not otp_code or len(otp_code) != 6:
+            self.otp_window.display_auth_result(False, "A 6-digit OTP is required.")
+            return
+        is_success, message = self.auth_service.login(self._pending_username, self._pending_password, otp_code)
+        self.otp_window.display_auth_result(is_success, message)
+        if not is_success:
+            return
+        logger.info("Login succeeded for user: %s", self.auth_service.logged_in_username)
+        self._pending_username = ""
+        self._pending_password = ""
+
+        if self.main_window is None:
+            self.main_window = MainWindow()
+            self.messaging_controller = MessagingController(logged_in_username=self.auth_service.logged_in_username)
+            self.messaging_controller.bind(self.main_window)
+        self.main_window.open()
+        self.otp_window.close()
 
     def handle_open_register_window(self) -> None:
         if self.login_window is None:
@@ -53,8 +98,8 @@ class AuthController:
     def handle_register(self) -> None:
         if self.register_window is None:
             return
-        username, email, password, confirm_password = self.register_window.get_registration_data()
-        is_success, message = self.auth_service.register(username, email, password, confirm_password)
+        username, password, confirm_password = self.register_window.get_registration_data()
+        is_success, message, otp_uri = self.auth_service.register(username, password, confirm_password)
         if is_success:
             logger.info("Register succeeded for user: %s", username.strip())
-        self.register_window.display_register_result(is_success, message)
+        self.register_window.display_register_result(is_success, message, otp_uri)

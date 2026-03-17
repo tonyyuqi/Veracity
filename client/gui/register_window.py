@@ -1,3 +1,4 @@
+from gui.otp_qr_dialog import OTPQRDialog
 from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QFormLayout,
     QHBoxLayout,
@@ -13,13 +14,10 @@ class RegisterWindow(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("Register")
-        self.resize(420, 180)
+        self.resize(420, 160)
 
         self.username_input = QLineEdit()
         self.username_input.setPlaceholderText("Enter username")
-
-        self.email_input = QLineEdit()
-        self.email_input.setPlaceholderText("Enter email")
 
         self.password_input = QLineEdit()
         self.password_input.setPlaceholderText("Enter password")
@@ -40,7 +38,6 @@ class RegisterWindow(QWidget):
 
         form_layout = QFormLayout()
         form_layout.addRow("Username:", self.username_input)
-        form_layout.addRow("Email:", self.email_input)
         form_layout.addRow("Password:", self.password_input)
         form_layout.addRow("Confirm Password:", self.confirm_password_input)
 
@@ -51,17 +48,26 @@ class RegisterWindow(QWidget):
 
         self.cancel_button.clicked.connect(self.close)
 
-    def get_registration_data(self) -> tuple[str, str, str, str]:
+    def get_registration_data(self) -> tuple[str, str, str]:
         return (
             self.username_input.text(),
-            self.email_input.text(),
             self.password_input.text(),
             self.confirm_password_input.text(),
         )
 
-    def display_register_result(self, is_success: bool, message: str) -> None:
+    def display_register_result(self, is_success: bool, message: str, otp_uri: str | None = None) -> None:
         if is_success:
-            QMessageBox.information(self, "Register", message)
+            if otp_uri:
+                otp_setup_notice = (
+                    "Registration successful.\n\n"
+                    "Next, we will show your OTP QR code and OTP URI.\n"
+                    "These are required for future logins, and you must save them please.\n\n"
+                    "Click OK to continue to the OTP QR code dialog."
+                )
+                QMessageBox.information(self, "Register", otp_setup_notice)
+                OTPQRDialog(otp_uri=otp_uri, parent=self).exec()
+            else:
+                QMessageBox.information(self, "Register", message)
             self.close()
         else:
             QMessageBox.warning(self, "Register Failed", message)

@@ -1,9 +1,12 @@
+from PySide6.QtCore import Qt  # pyright: ignore[reportMissingImports]
 from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QFormLayout,
     QHBoxLayout,
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
+    QSpacerItem,
     QVBoxLayout,
     QWidget,
 )
@@ -13,7 +16,8 @@ class LoginWindow(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("Login")
-        self.resize(360, 120)
+        self.setFixedSize(400, 150)
+        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, False)
 
         self.username_input = QLineEdit()
         self.username_input.setPlaceholderText("Enter username")
@@ -44,7 +48,5 @@ class LoginWindow(QWidget):
         return self.username_input.text(), self.password_input.text()
 
     def display_auth_result(self, is_success: bool, message: str) -> None:
-        if is_success:
-            QMessageBox.information(self, "Login Clicked", message)
-        else:
+        if not is_success:
             QMessageBox.warning(self, "Login Failed", message)
