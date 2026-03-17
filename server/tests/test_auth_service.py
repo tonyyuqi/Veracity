@@ -2,13 +2,16 @@ import base64
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.twofactor.totp import TOTP
 from fastapi import HTTPException
 
+from config import cfg
 from conftest import FIXED_TIMESTAMP
 from database import get_session
 from models import Session, User
 from schemas import LoginRequest
-from services.auth.credentials import _hotp_value, generate_otp_secret, hash_password, verify_totp
+from services.auth.credentials import generate_otp_secret, hash_password, verify_totp
 from services.auth.service import login_user
 from services.auth.sessions import check_session_token, hash_token
 
@@ -26,8 +29,13 @@ def _store_user(username: str, password_hash: str, otp_secret: str) -> str:
 
 
 def _valid_otp(secret_b64: str) -> str:
-    value = _hotp_value(base64.b64decode(secret_b64), FIXED_TIMESTAMP // 30)
-    return f"{value:06d}"
+    secret = base64.b64decode(secret_b64)
+    return TOTP(
+        key=secret,
+        length=cfg.auth.totp_digits,
+        algorithm=hashes.SHA1(),
+        time_step=cfg.auth.totp_period_seconds,
+    ).generate(FIXED_TIMESTAMP).decode()
 
 
 def test_login_user_rejects_malformed_password_hash(test_db):
@@ -117,8 +125,11 @@ def test_check_session_token_rejects_expired_and_revoked_sessions(test_db):
 def test_verify_totp_accepts_registration_secret_format(test_db):
     secret = generate_otp_secret()
     secret_b64 = base64.b64encode(secret).decode()
-    counter = FIXED_TIMESTAMP // 30
-    value = _hotp_value(secret, counter)
-    code = f"{value:06d}"
+    code = TOTP(
+        key=secret,
+        length=cfg.auth.totp_digits,
+        algorithm=hashes.SHA1(),
+        time_step=cfg.auth.totp_period_seconds,
+    ).generate(FIXED_TIMESTAMP).decode()
 
     assert verify_totp(code, secret_b64, at_time=FIXED_TIMESTAMP)

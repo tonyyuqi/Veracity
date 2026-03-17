@@ -1,7 +1,4 @@
 import base64
-from datetime import datetime, timezone
-import hashlib
-import hmac
 from pathlib import Path
 import sys
 from urllib.parse import parse_qs, urlparse
@@ -11,6 +8,8 @@ if str(SERVER_ROOT) not in sys.path:
     sys.path.insert(0, str(SERVER_ROOT))
 
 import pytest
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.twofactor.totp import TOTP
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
 
@@ -21,28 +20,22 @@ from services.auth import credentials
 from services.auth.rate_limit import login_rate_limiter
 
 FIXED_TIMESTAMP = 1_800_000_000
-FIXED_UTC_NOW = datetime.fromtimestamp(FIXED_TIMESTAMP, timezone.utc)
 
 
-def _totp_code(secret: bytes, at_time: int, digits: int, period: int) -> str:
-    counter = at_time // period
-    mac = hmac.new(secret, counter.to_bytes(8, "big"), hashlib.sha1).digest()
-    offset = mac[-1] & 0x0F
-    truncated = int.from_bytes(mac[offset : offset + 4], "big") & 0x7FFFFFFF
-    value = truncated % (10**digits)
-    return f"{value:0{digits}d}"
+def _totp_code(secret: bytes, at_time: int) -> str:
+    return TOTP(
+        key=secret,
+        length=cfg.auth.totp_digits,
+        algorithm=hashes.SHA1(),
+        time_step=cfg.auth.totp_period_seconds,
+    ).generate(at_time).decode()
 
 
 def otp_from_uri(otp_uri: str, at_time: int) -> str:
     query = parse_qs(urlparse(otp_uri).query)
     secret_b32 = query["secret"][0]
     secret = base64.b32decode(secret_b32, casefold=True)
-    return _totp_code(
-        secret,
-        at_time,
-        digits=cfg.auth.totp_digits,
-        period=cfg.auth.totp_period_seconds,
-    )
+    return _totp_code(secret, at_time)
 
 
 @pytest.fixture()
@@ -69,7 +62,7 @@ def test_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture()
-def client(test_db):
-    credentials._now_utc = lambda: FIXED_UTC_NOW
+def client(test_db, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(credentials.time, "time", lambda: FIXED_TIMESTAMP)
     with TestClient(app) as test_client:
         yield test_client

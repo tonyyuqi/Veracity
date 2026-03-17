@@ -83,3 +83,9 @@ class LoginResponse(BaseModel):
     expires_at: datetime
     user_id: str
     username: str
+
+
+class TokenResponse(BaseModel):
+    user_id: str
+    username: str
+    session_id: str
