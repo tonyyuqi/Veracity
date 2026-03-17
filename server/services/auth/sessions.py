@@ -13,6 +13,7 @@ import hashlib
 import secrets
 
 from fastapi import HTTPException
+from sqlalchemy.orm import Session as OrmSession
 
 from config import cfg
 from database import get_session
@@ -20,7 +21,7 @@ from models import Session
 
 
 @dataclass(frozen=True)
-class AuthenticatedUser:
+class AuthenticatedSession:
     user_id: str
     username: str
     session_id: str
@@ -44,6 +45,19 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def _require_active_session(db_session: OrmSession, token: str, now: datetime) -> Session:
+    auth_session = db_session.query(Session).filter_by(token_hash=hash_token(token)).one_or_none()
+    if auth_session is None:
+        raise _unauthorized()
+
+    expires_at = _utc(auth_session.expires_at)
+    revoked_at = _utc(auth_session.revoked_at) if auth_session.revoked_at is not None else None
+    if revoked_at is not None or expires_at <= now:
+        raise _unauthorized()
+
+    return auth_session
+
+
 def create_session(user_id: str) -> tuple[str, datetime]:
     token = secrets.token_urlsafe(cfg.auth.token_bytes)
     token_hash = hash_token(token)
@@ -64,23 +78,23 @@ def create_session(user_id: str) -> tuple[str, datetime]:
     return token, expires_at
 
 
-def check_session_token(token: str) -> AuthenticatedUser:
-    token_hash = hash_token(token)
+def check_session_token(token: str) -> AuthenticatedSession:
     now = _now_utc()
 
-    with get_session() as session:
-        auth_session = session.query(Session).filter_by(token_hash=token_hash).first()
-        if auth_session is None:
-            raise _unauthorized()
-
-        expires_at = _utc(auth_session.expires_at)
-        revoked_at = _utc(auth_session.revoked_at) if auth_session.revoked_at is not None else None
-        if revoked_at is not None or expires_at <= now:
-            raise _unauthorized()
-
+    with get_session() as db_session:
+        auth_session = _require_active_session(db_session, token, now)
         auth_session.last_used_at = now
-        return AuthenticatedUser(
+        return AuthenticatedSession(
             user_id=auth_session.user.id,
             username=auth_session.user.username,
             session_id=auth_session.id,
         )
+
+
+def revoke_session_token(token: str) -> None:
+    now = _now_utc()
+
+    with get_session() as db_session:
+        auth_session = _require_active_session(db_session, token, now)
+        auth_session.last_used_at = now
+        auth_session.revoked_at = now

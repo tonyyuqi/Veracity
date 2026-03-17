@@ -85,7 +85,7 @@ class LoginResponse(BaseModel):
     username: str
 
 
-class TokenResponse(BaseModel):
+class SessionResponse(BaseModel):
     user_id: str
     username: str
     session_id: str

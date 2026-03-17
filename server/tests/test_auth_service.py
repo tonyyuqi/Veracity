@@ -13,7 +13,7 @@ from models import Session, User
 from schemas import LoginRequest
 from services.auth.credentials import generate_otp_secret, hash_password, verify_totp
 from services.auth.service import login_user
-from services.auth.sessions import check_session_token, hash_token
+from services.auth.sessions import check_session_token, hash_token, revoke_session_token
 
 
 def _store_user(username: str, password_hash: str, otp_secret: str) -> str:
@@ -120,6 +120,42 @@ def test_check_session_token_rejects_expired_and_revoked_sessions(test_db):
         if last_used_at.tzinfo is None:
             last_used_at = last_used_at.replace(tzinfo=timezone.utc)
         assert last_used_at > now - timedelta(minutes=1)
+
+
+def test_revoke_session_token_marks_session_revoked(test_db):
+    password_hash = hash_password("Password1!")
+    otp_secret = base64.b64encode(generate_otp_secret()).decode()
+    user_id = _store_user("alice", password_hash, otp_secret)
+    active_token = "active-token"
+    now = datetime.now(timezone.utc)
+
+    with get_session() as session:
+        session.add(
+            Session(
+                user_id=user_id,
+                token_hash=hash_token(active_token),
+                created_at=now - timedelta(hours=1),
+                expires_at=now + timedelta(hours=1),
+                last_used_at=now - timedelta(minutes=5),
+            )
+        )
+
+    revoke_session_token(active_token)
+
+    with get_session() as session:
+        revoked_session = session.query(Session).filter_by(token_hash=hash_token(active_token)).one()
+        assert revoked_session.revoked_at is not None
+        last_used_at = revoked_session.last_used_at
+        revoked_at = revoked_session.revoked_at
+        if last_used_at.tzinfo is None:
+            last_used_at = last_used_at.replace(tzinfo=timezone.utc)
+        if revoked_at.tzinfo is None:
+            revoked_at = revoked_at.replace(tzinfo=timezone.utc)
+        assert last_used_at == revoked_at
+
+    with pytest.raises(HTTPException) as revoked_exc:
+        check_session_token(active_token)
+    assert revoked_exc.value.status_code == 401
 
 
 def test_verify_totp_accepts_registration_secret_format(test_db):

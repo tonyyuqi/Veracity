@@ -24,14 +24,16 @@ def _auth_headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_register_then_login_creates_hashed_session(client):
-    register_data = _register(client)
+def _register_and_login(client, username="alice", password="Password1!"):
+    register_data = _register(client, username=username, password=password)
     otp = otp_from_uri(register_data["otp_uri"], at_time=FIXED_TIMESTAMP)
-
-    response = _login(client, "alice", "Password1!", otp)
-
+    response = _login(client, username, password, otp)
     assert response.status_code == 200
-    data = response.json()
+    return register_data, response.json()
+
+
+def test_register_then_login_creates_hashed_session(client):
+    register_data, data = _register_and_login(client)
     assert data["token_type"] == "bearer"
     assert data["user_id"] == register_data["user_id"]
     assert data["username"] == "alice"
@@ -47,13 +49,11 @@ def test_register_then_login_creates_hashed_session(client):
     assert user.username == "alice"
 
 
-def test_token_route_returns_authenticated_session_user(client):
-    register_data = _register(client)
-    otp = otp_from_uri(register_data["otp_uri"], at_time=FIXED_TIMESTAMP)
-    login_response = _login(client, "alice", "Password1!", otp)
-    access_token = login_response.json()["access_token"]
+def test_session_route_returns_authenticated_session_user(client):
+    register_data, login_data = _register_and_login(client)
+    access_token = login_data["access_token"]
 
-    response = client.get("/auth/token", headers=_auth_headers(access_token))
+    response = client.get("/auth/session", headers=_auth_headers(access_token))
 
     assert response.status_code == 200
     data = response.json()
@@ -62,17 +62,52 @@ def test_token_route_returns_authenticated_session_user(client):
     assert data["session_id"]
 
 
-def test_token_route_rejects_missing_or_malformed_bearer_header(client):
-    missing_header = client.get("/auth/token")
-    assert missing_header.status_code == 401
-    assert missing_header.json() == {"detail": "Unauthorized"}
+def test_session_routes_reject_missing_or_malformed_bearer_header(client):
+    for method in (client.get, client.delete):
+        missing_header = method("/auth/session")
+        assert missing_header.status_code == 401
+        assert missing_header.json() == {"detail": "Unauthorized"}
 
-    malformed_header = client.get(
-        "/auth/token",
-        headers={"Authorization": "Token not-a-bearer-token"},
-    )
-    assert malformed_header.status_code == 401
-    assert malformed_header.json() == {"detail": "Unauthorized"}
+        malformed_header = method(
+            "/auth/session",
+            headers={"Authorization": "Token not-a-bearer-token"},
+        )
+        assert malformed_header.status_code == 401
+        assert malformed_header.json() == {"detail": "Unauthorized"}
+
+
+def test_delete_session_revokes_only_current_bearer_token(client):
+    register_data, first_login = _register_and_login(client)
+    valid_otp = otp_from_uri(register_data["otp_uri"], at_time=FIXED_TIMESTAMP)
+    second_login_response = _login(client, "alice", "Password1!", valid_otp)
+    assert second_login_response.status_code == 200
+
+    first_token = first_login["access_token"]
+    second_token = second_login_response.json()["access_token"]
+
+    response = client.delete("/auth/session", headers=_auth_headers(first_token))
+    assert response.status_code == 204
+    assert response.content == b""
+
+    revoked_session = client.get("/auth/session", headers=_auth_headers(first_token))
+    assert revoked_session.status_code == 401
+    assert revoked_session.json() == {"detail": "Unauthorized"}
+
+    active_session = client.get("/auth/session", headers=_auth_headers(second_token))
+    assert active_session.status_code == 200
+    assert active_session.json()["user_id"] == register_data["user_id"]
+
+
+def test_delete_session_rejects_reuse_of_revoked_token(client):
+    _, login_data = _register_and_login(client)
+    access_token = login_data["access_token"]
+
+    first_logout = client.delete("/auth/session", headers=_auth_headers(access_token))
+    assert first_logout.status_code == 204
+
+    second_logout = client.delete("/auth/session", headers=_auth_headers(access_token))
+    assert second_logout.status_code == 401
+    assert second_logout.json() == {"detail": "Unauthorized"}
 
 
 def test_login_rejects_bad_password_and_bad_otp(client):
