@@ -20,3 +20,10 @@ class MessageDestructTimerOption(Enum):
     @property
     def ttl_seconds(self) -> int | None:
         return self._ttl_seconds
+
+    @classmethod
+    def from_ttl_seconds(cls, ttl_seconds: int | None) -> "MessageDestructTimerOption":
+        for option in cls:
+            if option.ttl_seconds == ttl_seconds:
+                return option
+        return cls.OFF

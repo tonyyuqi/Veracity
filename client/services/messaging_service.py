@@ -68,13 +68,13 @@ class MessagingService:
     # MARK: controller layer callback registration
 
     def subscribe_to_incoming_messages(self, callback: Callable[[str, AnyMessage], None]) -> None:
-        self._protocol.subscribe_incoming_message(callback)
+        self._protocol.subscribe_to_incoming_messages(callback)
 
     def subscribe_to_message_status_updates(self, callback: Callable[[str, str], None]) -> None:
-        self._protocol.subscribe_message_status(callback)
+        self._protocol.subscribe_to_message_status_changes(callback)
 
     def subscribe_to_message_destruct_timer_updates(self, callback: Callable[[str, MessageDestructTimerOption], None]) -> None:
-        self._protocol.subscribe_destruct_timer(callback)
+        self._protocol.subscribe_to_destruct_timer_updates(callback)
 
     # MARK: helpers
 

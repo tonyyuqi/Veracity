@@ -82,8 +82,8 @@ class MessagingController:
             if item.type == AnyMessageType.MESSAGE:
                 self.chat_view.add_message(item, is_outgoing=item.is_outgoing(self._logged_in_username))
                 continue
-            if item.type == AnyMessageType.SYSTEM_MARK:
-                self.chat_view.add_system_mark(item)
+            if item.type == AnyMessageType.DESTRUCT_TIMER_UPDATE:
+                self.chat_view.add_destruct_timer_update_mark(item)
         self.chat_view.add_bottom_spacing()
         self.chat_view.scroll_to_bottom()
 

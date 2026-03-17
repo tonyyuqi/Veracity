@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QVBoxLayout,
     QWidget,
 )
-from models.any_message import AnyMessage
+from models.any_message import AnyMessage, AnyMessageType
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from styles.icon_loader import load_icon
 from utils.datetime_utils import DatetimeUtils
@@ -155,9 +155,14 @@ class MainWindowChatView(QWidget):
 
         self.timeline_layout.addWidget(row)
 
-    def add_system_mark(self, msg: AnyMessage) -> None:
-        system_mark_label = QLabel(str(msg.data_payload or ""))
-        system_mark_label.setObjectName("chatSystemMark")
+    def add_destruct_timer_update_mark(self, msg: AnyMessage) -> None:
+        option = msg.ttl
+        if option and option != MessageDestructTimerOption.OFF:
+            display_text = f"Self-destruct timer set to {option.label}"
+        else:
+            display_text = "Self-destruct timer turned off"
+        destruct_timer_update_mark_label = QLabel(display_text)
+        destruct_timer_update_mark_label.setObjectName("chatDestructTimerUpdateMark")
 
         row = QWidget()
         row.setObjectName("chatRow")
@@ -166,7 +171,7 @@ class MainWindowChatView(QWidget):
         row_layout.setSpacing(0)
         row.setLayout(row_layout)
         row_layout.addStretch(1)
-        row_layout.addWidget(system_mark_label, 0)
+        row_layout.addWidget(destruct_timer_update_mark_label, 0)
         row_layout.addStretch(1)
 
         self.timeline_layout.addWidget(row)
