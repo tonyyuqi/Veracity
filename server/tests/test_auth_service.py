@@ -10,7 +10,7 @@ from config import cfg
 from conftest import FIXED_TIMESTAMP
 from database import get_session
 from models import Session, User
-from schemas import LoginRequest
+from schemas.auth import LoginRequest
 from services.auth.credentials import generate_otp_secret, hash_password, verify_totp
 from services.auth.service import login_user
 from services.auth.sessions import check_session_token, hash_token, revoke_session_token
