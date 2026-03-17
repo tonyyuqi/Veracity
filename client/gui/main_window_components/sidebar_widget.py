@@ -2,6 +2,7 @@ from enum import IntEnum
 
 from PySide6.QtCore import QSize, Qt  # pyright: ignore[reportMissingImports]
 from PySide6.QtWidgets import QFrame, QStyle, QToolButton, QVBoxLayout, QWidget  # pyright: ignore[reportMissingImports]
+from styles.icon_loader import load_icon
 
 
 class MainWindowSidebarSection(IntEnum):
@@ -40,15 +41,26 @@ class MainWindowSidebarWidget(QFrame):
         self.friend_requests.setIconSize(QSize(18, 18))
         self.friend_requests.setToolTip("Friend Requests")
 
+        self.logout_button = QToolButton()
+        self.logout_button.setObjectName("logoutButton")
+        self.logout_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self.logout_button.setIcon(load_icon("logout_power_red.svg"))
+        self.logout_button.setIconSize(QSize(30, 30))
+        self.logout_button.setToolTip("Logout")
+
         layout.addWidget(self.messages_button)
         layout.addWidget(self.friend_requests)
         layout.addStretch(1)
+        layout.addWidget(self.logout_button)
 
     def bind_messages_clicked(self, handler) -> None:
         self.messages_button.clicked.connect(handler)
 
     def bind_friend_requests_clicked(self, handler) -> None:
         self.friend_requests.clicked.connect(handler)
+
+    def bind_logout_clicked(self, handler) -> None:
+        self.logout_button.clicked.connect(handler)
 
     def update_section_button_selection(self, section: MainWindowSidebarSection) -> None:
         self.messages_button.setChecked(section == MainWindowSidebarSection.MESSAGES)

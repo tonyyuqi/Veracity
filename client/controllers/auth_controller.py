@@ -82,8 +82,30 @@ class AuthController:
             self.main_window = MainWindow()
             self.messaging_controller = MessagingController(logged_in_username=self.auth_service.logged_in_username)
             self.messaging_controller.bind(self.main_window)
+            self.main_window.bind_logout_clicked(self.handle_logout_requested)
         self.main_window.open()
         self.otp_window.close()
+
+    def handle_logout_requested(self) -> None:
+        if self.main_window is None:
+            return
+        if not self.main_window.confirm_logout():
+            return
+
+        logout_success, logout_message = self.auth_service.logout()
+        if not logout_success:
+            logger.warning("Server logout failed: %s", logout_message)
+
+        self.auth_service.clear_session()
+        self.main_window.close()
+        self.main_window = None
+        self.messaging_controller = None
+        self._pending_username = ""
+        self._pending_password = ""
+
+        if self.login_window is None:
+            return
+        self.login_window.restore_after_logout()
 
     def handle_open_register_window(self) -> None:
         if self.login_window is None:

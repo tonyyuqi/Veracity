@@ -2,6 +2,7 @@ from PySide6.QtCore import Qt  # pyright: ignore[reportMissingImports]
 from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QApplication,
     QHBoxLayout,
+    QMessageBox,
     QSplitter,
     QStackedWidget,
     QVBoxLayout,
@@ -140,6 +141,19 @@ class MainWindow(QWidget):
 
     def bind_send_message(self, handler) -> None:
         self.message_composer.bind_send_requested(handler)
+
+    def bind_logout_clicked(self, handler) -> None:
+        self.sidebar.bind_logout_clicked(handler)
+
+    def confirm_logout(self) -> bool:
+        confirm = QMessageBox.question(
+            self,
+            "Logout",
+            "Are you sure you want to logout?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return confirm == QMessageBox.StandardButton.Yes
 
     def _show_section_and_sync_all_panes(self, section: MainWindowSidebarSection) -> None:
         self.sidebar.update_section_button_selection(section)

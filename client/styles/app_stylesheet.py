@@ -165,6 +165,27 @@ QToolButton#sectionButton:checked {
     );
 }
 
+QToolButton#logoutButton {
+    min-width: 30px;
+    max-width: 30px;
+    min-height: 30px;
+    max-height: 30px;
+    padding: 4px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background-color: transparent;
+}
+
+QToolButton#logoutButton:hover {
+    border: 1px solid #d66772;
+    background-color: rgba(255, 90, 110, 0.12);
+}
+
+QToolButton#logoutButton:pressed {
+    border: 1px solid #b9515d;
+    background-color: rgba(255, 90, 110, 0.2);
+}
+
 QStackedWidget#listStack {
     border-right: none;
     background-color: #f6f6f6;

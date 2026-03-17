@@ -50,3 +50,9 @@ class LoginWindow(QWidget):
     def display_auth_result(self, is_success: bool, message: str) -> None:
         if not is_success:
             QMessageBox.warning(self, "Login Failed", message)
+
+    def restore_after_logout(self) -> None:
+        self.password_input.clear()
+        self.show()
+        self.raise_()
+        self.activateWindow()

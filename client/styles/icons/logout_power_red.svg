@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+  <defs>
+    <linearGradient id="ringGradient" x1="5.2" y1="3.4" x2="18.6" y2="20.1" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFE2E5"/>
+      <stop offset="0.45" stop-color="#FF5160"/>
+      <stop offset="1" stop-color="#A30014"/>
+    </linearGradient>
+    <linearGradient id="powerLineGradient" x1="12" y1="4.9" x2="12" y2="11.9" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFD4D9"/>
+      <stop offset="1" stop-color="#A30014"/>
+    </linearGradient>
+  </defs>
+  <path d="M8 8.65C7.06 9.66 6.5 11.01 6.5 12.5C6.5 15.58 8.99 18.05 12 18.05C15.01 18.05 17.5 15.58 17.5 12.5C17.5 11.01 16.94 9.66 16 8.65" stroke="url(#ringGradient)" stroke-width="2.8" stroke-linecap="round"/>
+  <path d="M12 5.15V11.45" stroke="url(#powerLineGradient)" stroke-width="2.8" stroke-linecap="round"/>
+  <path d="M8.7 9.1C9.52 8.22 10.67 7.7 11.95 7.7" stroke="#FFECEF" stroke-opacity="0.95" stroke-width="0.7" stroke-linecap="round"/>
+</svg>
