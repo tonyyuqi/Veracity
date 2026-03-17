@@ -1,0 +1,55 @@
+from enum import IntEnum
+
+from PySide6.QtCore import QSize, Qt  # pyright: ignore[reportMissingImports]
+from PySide6.QtWidgets import QFrame, QStyle, QToolButton, QVBoxLayout, QWidget  # pyright: ignore[reportMissingImports]
+
+
+class MainWindowSidebarSection(IntEnum):
+    MESSAGES = 0
+    FRIEND_REQUESTS = 1
+
+
+class MainWindowSidebarWidget(QFrame):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("sourceListPanel")
+        self.setMinimumWidth(56)
+        self.setMaximumWidth(56)
+        self._build_ui()
+        self.update_section_button_selection(MainWindowSidebarSection.MESSAGES)
+
+    def _build_ui(self) -> None:
+        layout = QVBoxLayout()
+        layout.setContentsMargins(10, 12, 10, 12)
+        layout.setSpacing(8)
+        self.setLayout(layout)
+
+        self.messages_button = QToolButton()
+        self.messages_button.setObjectName("sectionButton")
+        self.messages_button.setCheckable(True)
+        self.messages_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self.messages_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MessageBoxInformation))
+        self.messages_button.setIconSize(QSize(18, 18))
+        self.messages_button.setToolTip("Messages")
+
+        self.friend_requests = QToolButton()
+        self.friend_requests.setObjectName("sectionButton")
+        self.friend_requests.setCheckable(True)
+        self.friend_requests.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self.friend_requests.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_FileDialogDetailedView))
+        self.friend_requests.setIconSize(QSize(18, 18))
+        self.friend_requests.setToolTip("Friend Requests")
+
+        layout.addWidget(self.messages_button)
+        layout.addWidget(self.friend_requests)
+        layout.addStretch(1)
+
+    def bind_messages_clicked(self, handler) -> None:
+        self.messages_button.clicked.connect(handler)
+
+    def bind_friend_requests_clicked(self, handler) -> None:
+        self.friend_requests.clicked.connect(handler)
+
+    def update_section_button_selection(self, section: MainWindowSidebarSection) -> None:
+        self.messages_button.setChecked(section == MainWindowSidebarSection.MESSAGES)
+        self.friend_requests.setChecked(section == MainWindowSidebarSection.FRIEND_REQUESTS)
