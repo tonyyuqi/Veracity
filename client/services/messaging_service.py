@@ -12,6 +12,8 @@ class MessagingService:
         self.messaging_api = messaging_api or MessagingAPI()
         self._selected_contact_username = ""
         self._self_destruct_timer_option_by_username: dict[str, MessageDestructTimerOption] = {}
+        self._message_destruct_timer_update_callbacks: list[Callable[[str, MessageDestructTimerOption], None]] = []
+        self.messaging_api.subscribe_message_destruct_timer_callback(self._handle_message_destruct_timer_update_from_server)
 
     def get_recent_contact_usernames(self, filter_text: str = "") -> list[str]:
         # TODO: get recent contacts from local database AND server
@@ -134,6 +136,16 @@ class MessagingService:
 
     def subscribe_to_message_status_updates(self, callback: Callable[[str, str], None]) -> None:
         self.messaging_api.subscribe_message_status_callback(callback)
+
+    def subscribe_to_message_destruct_timer_updates(self, callback: Callable[[str, MessageDestructTimerOption], None]) -> None:
+        if callback in self._message_destruct_timer_update_callbacks:
+            return
+        self._message_destruct_timer_update_callbacks.append(callback)
+
+    def _handle_message_destruct_timer_update_from_server(self, username: str, option: MessageDestructTimerOption) -> None:
+        self._self_destruct_timer_option_by_username[username] = option
+        for callback in list(self._message_destruct_timer_update_callbacks):
+            callback(username, option)
 
     def start_receiving_incoming_messages(self) -> None:
         self.messaging_api.start_receiving_incoming_messages()

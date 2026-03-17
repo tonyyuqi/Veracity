@@ -20,6 +20,7 @@ class MessagingController:
         self.main_window = main_window
         self.messaging_service.subscribe_to_incoming_messages(self._refresh_ui_for_incoming_message)
         self.messaging_service.subscribe_to_message_status_updates(self._handle_message_status_update)
+        self.messaging_service.subscribe_to_message_destruct_timer_updates(self._handle_message_destruct_timer_update)
         self.main_window.bind_chat_list_search_changed(self.handle_search_changed)
         self.main_window.bind_chat_list_contact_selected(self.handle_contact_selected)
         self.chat_view = MainWindowChatView()
@@ -41,6 +42,14 @@ class MessagingController:
     def _handle_message_status_update(self, message_id: str, status: str) -> None:
         if self.chat_view is not None:
             self.chat_view.update_message_status(message_id, status)
+
+    def _handle_message_destruct_timer_update(self, username: str, option: MessageDestructTimerOption) -> None:
+        if self.chat_view is None:
+            return
+        if username != self.messaging_service.get_selected_contact_username():
+            # Only active-chat UI is updated here; service already handles data updates for all contacts.
+            return
+        self.chat_view.set_message_destruct_timer_option(option)
 
     def _load_selected_contact_chat(self) -> None:
         if self.chat_view is None:
