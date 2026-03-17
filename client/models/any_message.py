@@ -12,6 +12,7 @@ class AnyMessageType(StrEnum):
     MESSAGE = "message"
     TIMESTAMP = "timestamp"
     DESTRUCT_TIMER_UPDATE = "destruct_timer_update"
+    READ_RECEIPT = "read_receipt"
 
 
 @dataclass(slots=True)
