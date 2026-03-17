@@ -9,7 +9,7 @@ strings.
 from datetime import datetime, timezone
 import uuid
 
-from sqlalchemy import ForeignKey, String
+from sqlalchemy import ForeignKey, Index, String, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -45,6 +45,18 @@ class Session(Base):
 
 class Device(Base):
     __tablename__ = "devices"
+    # Equivalent SQL:
+    #   CREATE UNIQUE INDEX uq_devices_active_user
+    #   ON devices(user_id) WHERE is_active = 1;
+    # Effect: at most one active device per user.
+    __table_args__ = (
+        Index(
+            "uq_devices_active_user",
+            "user_id",
+            unique=True,
+            sqlite_where=text("is_active = 1"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
@@ -62,6 +74,18 @@ class Device(Base):
 
 class SignedPreKey(Base):
     __tablename__ = "signed_prekeys"
+    # Equivalent SQL:
+    #   CREATE UNIQUE INDEX uq_signed_prekeys_current_device
+    #   ON signed_prekeys(device_id) WHERE is_current = 1;
+    # Effect: at most one current signed prekey per device.
+    __table_args__ = (
+        Index(
+            "uq_signed_prekeys_current_device",
+            "device_id",
+            unique=True,
+            sqlite_where=text("is_current = 1"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(primary_key=True, default=lambda: str(uuid.uuid4()))
     device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), index=True)
@@ -77,7 +101,7 @@ class SignedPreKey(Base):
 class OneTimePrekey(Base):
     __tablename__ = "onetime_prekeys"
 
-    key_id: Mapped[str] = mapped_column(primary_key=True, default=lambda: str(uuid.uuid4()))
+    id: Mapped[str] = mapped_column(primary_key=True, default=lambda: str(uuid.uuid4()))
     device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), index=True)
     public_key: Mapped[str] = mapped_column(String(44))
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))

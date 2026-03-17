@@ -14,7 +14,7 @@ from fastapi import HTTPException
 
 from database import get_session
 from models import User
-from schemas import LoginRequest, LoginResponse, RegisterRequest, RegisterResponse
+from schemas.auth import LoginRequest, LoginResponse, RegisterRequest, RegisterResponse
 
 from .credentials import (
     generate_otp_secret,

@@ -1,5 +1,5 @@
 """
-Pydantic schemas for API request/response validation.
+Pydantic schemas for authentication APIs.
 """
 
 from datetime import datetime
@@ -7,7 +7,7 @@ from datetime import datetime
 from config import cfg
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
-USERNAME_PATTERN = r"^[a-zA-Z0-9_]+$"
+from schemas.common import USERNAME_PATTERN
 
 
 class RegisterRequest(BaseModel):
@@ -27,25 +27,25 @@ class RegisterRequest(BaseModel):
 
     @field_validator("username")
     @classmethod
-    def canonicalize_username(cls, v: str) -> str:
-        return v.lower()
+    def canonicalize_username(cls, value: str) -> str:
+        return value.lower()
 
     @field_validator("password")
     @classmethod
-    def password_strength(cls, v: SecretStr) -> SecretStr:
-        raw = v.get_secret_value()
-        if not any(c.isalpha() for c in raw):
+    def password_strength(cls, value: SecretStr) -> SecretStr:
+        raw = value.get_secret_value()
+        if not any(char.isalpha() for char in raw):
             raise ValueError("must contain at least one letter")
-        if not any(c.isdigit() for c in raw):
+        if not any(char.isdigit() for char in raw):
             raise ValueError("must contain at least one digit")
-        if not any(not c.isalnum() and not c.isspace() for c in raw):
+        if not any(not char.isalnum() and not char.isspace() for char in raw):
             raise ValueError("must contain at least one symbol")
-        return v
+        return value
 
 
 class RegisterResponse(BaseModel):
     user_id: str
-    otp_uri: str  # otpauth://totp/...
+    otp_uri: str
 
 
 class LoginRequest(BaseModel):
@@ -66,15 +66,15 @@ class LoginRequest(BaseModel):
 
     @field_validator("username")
     @classmethod
-    def canonicalize_username(cls, v: str) -> str:
-        return v.lower()
+    def canonicalize_username(cls, value: str) -> str:
+        return value.lower()
 
     @field_validator("otp")
     @classmethod
-    def otp_digits_only(cls, v: str) -> str:
-        if not v.isdigit():
+    def otp_digits_only(cls, value: str) -> str:
+        if not value.isdigit():
             raise ValueError("must contain digits only")
-        return v
+        return value
 
 
 class LoginResponse(BaseModel):
