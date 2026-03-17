@@ -17,7 +17,7 @@ import database
 from config import cfg
 from main import app
 from services.auth import credentials
-from services.auth.rate_limit import login_rate_limiter
+from services.auth.rate_limit import login_rate_limiter, register_rate_limiter
 
 FIXED_TIMESTAMP = 1_800_000_000
 
@@ -55,9 +55,11 @@ def test_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(database, "engine", engine)
     database.SessionFactory.configure(bind=engine)
     login_rate_limiter.reset()
+    register_rate_limiter.reset()
     database.init_db()
     yield
     login_rate_limiter.reset()
+    register_rate_limiter.reset()
     engine.dispose()
 
 

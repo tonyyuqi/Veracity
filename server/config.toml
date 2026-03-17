@@ -25,5 +25,7 @@ token_bytes = 32
 totp_period_seconds = 30
 totp_digits = 6
 totp_window_steps = 1
+register_rate_limit_attempts = 5
+register_rate_limit_window_seconds = 300
 login_rate_limit_attempts = 5
 login_rate_limit_window_seconds = 300

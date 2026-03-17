@@ -9,7 +9,7 @@ strings.
 from datetime import datetime, timezone
 import uuid
 
-from sqlalchemy import ForeignKey, Index, String, text
+from sqlalchemy import ForeignKey, Index, String, UniqueConstraint, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -100,6 +100,13 @@ class SignedPreKey(Base):
 
 class OneTimePrekey(Base):
     __tablename__ = "onetime_prekeys"
+    __table_args__ = (
+        UniqueConstraint(
+            "device_id",
+            "public_key",
+            name="uq_onetime_prekeys_device_public_key",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(primary_key=True, default=lambda: str(uuid.uuid4()))
     device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), index=True)
