@@ -1,9 +1,11 @@
+from storage.access_token_manager import AccessTokenManager
 from network.auth_api import AuthAPI
 
 
 class AuthService:
-    def __init__(self, api_client: AuthAPI = None) -> None:
+    def __init__(self, api_client: AuthAPI = None, token_manager: AccessTokenManager | None = None) -> None:
         self.auth_api = api_client or AuthAPI()
+        self._token_manager = token_manager or AccessTokenManager()
         self._logged_in_username = ""
         self._access_token = ""
 
@@ -16,6 +18,8 @@ class AuthService:
         return self._access_token
 
     def clear_session(self) -> None:
+        if self._logged_in_username:
+            self._token_manager.delete_access_token(self._logged_in_username)
         self._access_token = ""
         self._logged_in_username = ""
 
@@ -46,8 +50,10 @@ class AuthService:
         if not access_token or not isinstance(access_token, str):
             return False, "Login failed: access token missing in response."
 
+        resolved_username = server_username if isinstance(server_username, str) and server_username else username
         self._access_token = access_token
-        self._logged_in_username = server_username if isinstance(server_username, str) and server_username else username
+        self._logged_in_username = resolved_username
+        self._token_manager.save_access_token(resolved_username, access_token)
         return True, f"Login success. Welcome, {self._logged_in_username}."
 
     def register(self, username: str, password: str, confirm_password: str) -> tuple[bool, str, str | None]:
