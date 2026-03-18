@@ -27,6 +27,13 @@ class LogoutAPIResult:
     message: str
 
 
+@dataclass(frozen=True)
+class SessionAPIResult:
+    is_success: bool
+    message: str
+    data: dict[str, Any] | None = None
+
+
 class AuthAPI(BaseAPI):
     def __init__(self, base_url: str | None = None, timeout_seconds: float = 8.0) -> None:
         super().__init__(base_url=base_url, timeout_seconds=timeout_seconds)
@@ -138,3 +145,34 @@ class AuthAPI(BaseAPI):
             return LogoutAPIResult(False, f"Logout failed ({http_error.code}): {detail or 'Request failed with unknown error.'}")
         except (error.URLError, TimeoutError):
             return LogoutAPIResult(False, "Cannot connect to server.")
+
+    def request_session_from_server(self, access_token: str) -> SessionAPIResult:
+        session_request = request.Request(
+            url=f"{self._base_url}/auth/session",
+            headers={"Authorization": f"Bearer {access_token}"},
+            method="GET",
+        )
+
+        try:
+            with request.urlopen(session_request, timeout=self._timeout_seconds) as response:
+                raw_body = response.read().decode("utf-8")
+                data = json.loads(raw_body) if raw_body else {}
+                if not isinstance(data, dict):
+                    return SessionAPIResult(False, "Unexpected session response.")
+                return SessionAPIResult(True, "Session is valid.", data)
+        except error.HTTPError as http_error:
+            response_body = http_error.read().decode("utf-8")
+            detail = HttpErrorParser.extract_detail(response_body)
+            if http_error.code == 400:
+                return SessionAPIResult(False, "Bad request.")
+            if http_error.code == 401:
+                return SessionAPIResult(False, "Session expired or invalid.")
+            if http_error.code == 500:
+                return SessionAPIResult(False, "Server internal error (500). Please try again later.")
+            if 500 <= http_error.code < 600:
+                return SessionAPIResult(False, f"Server error ({http_error.code}). Please try again later.")
+            return SessionAPIResult(False, f"Session check failed ({http_error.code}): {detail or 'Request failed with unknown error.'}")
+        except (error.URLError, TimeoutError):
+            return SessionAPIResult(False, "Cannot connect to server.")
+        except json.JSONDecodeError:
+            return SessionAPIResult(False, "Server returned malformed response.")
