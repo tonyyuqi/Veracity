@@ -21,8 +21,10 @@ class AuthService:
 
     def logout(self) -> tuple[bool, str]:
         if not self._access_token:
+            self.clear_session()
             return True, "No active session."
         api_result = self.auth_api.request_logout_from_server(self._access_token)
+        self.clear_session()
         return api_result.is_success, api_result.message
 
     def login(self, username: str, password: str, otp_code: str) -> tuple[bool, str]:
