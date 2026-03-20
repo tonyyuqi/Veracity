@@ -2,6 +2,7 @@
 *.db
 requirements/
 design_choice.txt
+client/data/
 
 
 # Byte-compiled / optimized / DLL files
