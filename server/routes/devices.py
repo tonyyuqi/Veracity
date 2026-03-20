@@ -41,6 +41,14 @@ def create_device(
         "<base64 32-byte X25519 one-time prekey public key; must be unique>"
       ]
     }
+
+    201
+    {
+      "device_id": "<device_id>"
+    }
+
+    401 {"detail": "Unauthorized"}
+    422 {"detail": [...]} (validation error: missing/invalid fields)
     """
     return register_device(authenticated_session.user_id, req)
 
@@ -59,6 +67,12 @@ def update_signed_prekey(
       "spk_pub": "<base64 32-byte X25519 signed prekey public key>",
       "spk_sig": "<base64 64-byte signature of spk_pub>"
     }
+
+    204
+
+    401 {"detail": "Unauthorized"}
+    409 {"detail": "Active device required"}
+    422 {"detail": [...]} (validation error: missing/invalid fields)
     """
     rotate_signed_prekey(authenticated_session.user_id, req)
     return Response(status_code=204)
@@ -83,6 +97,15 @@ def create_onetime_prekeys(
         "<base64 32-byte X25519 one-time prekey public key; each entry must be unique>"
       ]
     }
+
+    201
+    {
+      "uploaded": "<number of prekeys stored>"
+    }
+
+    401 {"detail": "Unauthorized"}
+    409 {"detail": "Active device required"}
+    422 {"detail": [...]} (validation error: missing/invalid fields)
     """
     return upload_onetime_prekeys(authenticated_session.user_id, req)
 
@@ -95,5 +118,20 @@ def create_key_bundle_claim(
     """
     POST /users/<username>/key-bundle HTTP/1.1
     Authorization: Bearer <access_token>
+
+    200
+    {
+      "device_id": "<device_id>",
+      "ik_pub": "<base64 32-byte X25519 identity public key>",
+      "spk_id": "<signed prekey id>",
+      "spk_pub": "<base64 32-byte X25519 signed prekey public key>",
+      "spk_sig": "<base64 64-byte signature of spk_pub>",
+      "opk_id": "<one-time prekey id or null>",
+      "opk_pub": "<base64 32-byte X25519 one-time prekey public key or null>"
+    }
+
+    401 {"detail": "Unauthorized"}
+    404 {"detail": "Key bundle not found"}
+    422 {"detail": [...]} (validation error: invalid username/path format)
     """
     return claim_key_bundle(username)

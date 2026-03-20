@@ -24,8 +24,18 @@ def register(req: RegisterRequest, request: Request):
 
     {
       "username": "<alphanumeric username (3-20 chars)>",
-      "password": "<8-128 char password w/ atleast 1 letter, 1 digit, 1 symbol>"
+      "password": "<8-128 char password w/ at least 1 letter, 1 digit, 1 symbol>"
     }
+
+    201
+    {
+      "user_id": "<user_id>",
+      "otp_uri": "<otpauth URI for TOTP setup>"
+    }
+
+    409 {"detail": "Username already taken"}
+    422 {"detail": [...]} (validation error: missing/invalid fields)
+    429 {"detail": "Too many attempts"}
     """
     client_ip = request.client.host if request.client else None
     return register_user(req, client_ip)
@@ -42,6 +52,19 @@ def login(req: LoginRequest, request: Request):
       "password": "<account password>",
       "otp": "<6-digit TOTP code>"
     }
+
+    200
+    {
+      "access_token": "<bearer token>",
+      "token_type": "bearer",
+      "expires_at": "<ISO 8601 UTC timestamp>",
+      "user_id": "<user_id>",
+      "username": "<username>"
+    }
+
+    401 {"detail": "Invalid credentials"}
+    422 {"detail": [...]} (validation error: missing/invalid fields)
+    429 {"detail": "Too many login attempts"}
     """
     client_ip = request.client.host if request.client else None
     return login_user(req, client_ip)
@@ -54,6 +77,15 @@ def read_session(
     """
     GET /auth/session HTTP/1.1
     Authorization: Bearer <access_token>
+
+    200
+    {
+      "user_id": "<user_id>",
+      "username": "<username>",
+      "session_id": "<session_id>"
+    }
+
+    401 {"detail": "Unauthorized"}
     """
     return SessionResponse(
         user_id=authenticated_session.user_id,
@@ -67,6 +99,10 @@ def delete_session(token: Annotated[str, Depends(require_bearer_token)]):
     """
     DELETE /auth/session HTTP/1.1
     Authorization: Bearer <access_token>
+
+    204
+
+    401 {"detail": "Unauthorized"}
     """
     revoke_session_token(token)
     return Response(status_code=204)
