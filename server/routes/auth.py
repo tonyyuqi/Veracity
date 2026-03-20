@@ -18,12 +18,31 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 @router.post("/register", response_model=RegisterResponse, status_code=201)
 def register(req: RegisterRequest, request: Request):
+    """
+    POST /auth/register HTTP/1.1
+    Content-Type: application/json
+
+    {
+      "username": "<alphanumeric username (3-20 chars)>",
+      "password": "<8-128 char password w/ atleast 1 letter, 1 digit, 1 symbol>"
+    }
+    """
     client_ip = request.client.host if request.client else None
     return register_user(req, client_ip)
 
 
 @router.post("/login", response_model=LoginResponse)
 def login(req: LoginRequest, request: Request):
+    """
+    POST /auth/login HTTP/1.1
+    Content-Type: application/json
+
+    {
+      "username": "<username>",
+      "password": "<account password>",
+      "otp": "<6-digit TOTP code>"
+    }
+    """
     client_ip = request.client.host if request.client else None
     return login_user(req, client_ip)
 
@@ -32,6 +51,10 @@ def login(req: LoginRequest, request: Request):
 def read_session(
     authenticated_session: Annotated[AuthenticatedSession, Depends(require_authenticated_session)],
 ):
+    """
+    GET /auth/session HTTP/1.1
+    Authorization: Bearer <access_token>
+    """
     return SessionResponse(
         user_id=authenticated_session.user_id,
         username=authenticated_session.username,
@@ -41,5 +64,9 @@ def read_session(
 
 @router.delete("/session", status_code=204, response_class=Response)
 def delete_session(token: Annotated[str, Depends(require_bearer_token)]):
+    """
+    DELETE /auth/session HTTP/1.1
+    Authorization: Bearer <access_token>
+    """
     revoke_session_token(token)
     return Response(status_code=204)

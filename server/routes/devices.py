@@ -28,6 +28,20 @@ def create_device(
     req: DeviceRegistrationRequest,
     authenticated_session: Annotated[AuthenticatedSession, Depends(require_authenticated_session)],
 ):
+    """
+    POST /devices HTTP/1.1
+    Authorization: Bearer <access_token>
+    Content-Type: application/json
+
+    {
+      "ik_pub": "<base64 32-byte X25519 identity public key>",
+      "spk_pub": "<base64 32-byte X25519 signed prekey public key>",
+      "spk_sig": "<base64 64-byte signature of spk_pub>",
+      "opk_pubs": [
+        "<base64 32-byte X25519 one-time prekey public key; must be unique>"
+      ]
+    }
+    """
     return register_device(authenticated_session.user_id, req)
 
 
@@ -36,6 +50,16 @@ def update_signed_prekey(
     req: SignedPreKeyRotationRequest,
     authenticated_session: Annotated[AuthenticatedSession, Depends(require_authenticated_session)],
 ):
+    """
+    PUT /devices/signed-prekey HTTP/1.1
+    Authorization: Bearer <access_token>
+    Content-Type: application/json
+
+    {
+      "spk_pub": "<base64 32-byte X25519 signed prekey public key>",
+      "spk_sig": "<base64 64-byte signature of spk_pub>"
+    }
+    """
     rotate_signed_prekey(authenticated_session.user_id, req)
     return Response(status_code=204)
 
@@ -49,6 +73,17 @@ def create_onetime_prekeys(
     req: OneTimePrekeyUploadRequest,
     authenticated_session: Annotated[AuthenticatedSession, Depends(require_authenticated_session)],
 ):
+    """
+    POST /devices/onetime-prekeys HTTP/1.1
+    Authorization: Bearer <access_token>
+    Content-Type: application/json
+
+    {
+      "opk_pubs": [
+        "<base64 32-byte X25519 one-time prekey public key; each entry must be unique>"
+      ]
+    }
+    """
     return upload_onetime_prekeys(authenticated_session.user_id, req)
 
 
@@ -57,4 +92,8 @@ def create_key_bundle_claim(
     username: Annotated[str, Path(min_length=3, max_length=20, pattern=USERNAME_PATTERN)],
     _authenticated_session: Annotated[AuthenticatedSession, Depends(require_authenticated_session)],
 ):
+    """
+    POST /users/<username>/key-bundle HTTP/1.1
+    Authorization: Bearer <access_token>
+    """
     return claim_key_bundle(username)

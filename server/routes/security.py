@@ -1,3 +1,16 @@
+"""
+Security dependencies for protected routes.
+
+This module turns the `Authorization` header into an
+`AuthenticatedSession` that downstream route handlers can trust.
+
+How it works:
+- `require_bearer_token()` extracts `Bearer <token>` from the
+  `Authorization` header.
+- `require_authenticated_session()` validates that token and returns an
+  `AuthenticatedSession`.
+"""
+
 from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException
