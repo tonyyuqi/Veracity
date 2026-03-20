@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
 
-from routes.dependencies import require_authenticated_session, require_bearer_token
+from routes.security import require_authenticated_session, require_bearer_token
 from schemas.auth import (
     LoginRequest,
     LoginResponse,

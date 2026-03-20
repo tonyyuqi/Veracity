@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Response
 
-from routes.dependencies import require_authenticated_session
+from routes.security import require_authenticated_session
 from schemas.common import USERNAME_PATTERN
 from schemas.devices import (
     DeviceRegistrationRequest,
