@@ -1,3 +1,9 @@
+# Project-specific 
+*.db
+requirements/
+design_choice.txt
+
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
