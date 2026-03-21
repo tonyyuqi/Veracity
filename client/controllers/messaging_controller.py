@@ -14,8 +14,6 @@ class MessagingController:
         self.messaging_service = messaging_service or MessagingService(logged_in_username=logged_in_username)
         self.main_window: MainWindow | None = None
         self.chat_view: MainWindowChatView | None = None
-        self._contact_name_to_username: dict[str, str] = {}
-        self._username_to_contact_name: dict[str, str] = {}
         self._active_search_filter_text = ""
 
     def bind(self, main_window) -> None:
@@ -58,19 +56,16 @@ class MessagingController:
             return
         selected_username = self.messaging_service.get_selected_contact_username()
 
-        if selected_username not in self._username_to_contact_name:
+        if not selected_username or not self.messaging_service.get_recent_contact_usernames():
             self.chat_view.set_header("")
             self.chat_view.set_last_seen_at_label("")
             self.chat_view.set_message_destruct_timer_option(MessageDestructTimerOption.OFF)
             self.chat_view.clear_timeline()
             return
 
-        title = self.messaging_service.get_selected_contact_name()
-        if selected_username and f"@{selected_username}" not in title:
-            title = f"{title} (@{selected_username})"
         last_seen_at = self.messaging_service.get_selected_contact_last_seen_at()
         last_seen_text = DatetimeUtils.format_timestamp_text_for_chats(last_seen_at)
-        self.chat_view.set_header(title)
+        self.chat_view.set_header(selected_username)
         self.chat_view.set_last_seen_at_label(f"Last Seen: {last_seen_text}")
         self.chat_view.set_message_destruct_timer_option(self.messaging_service.get_self_destruct_timer_option_for_selected_contact())
         self.chat_view.clear_timeline()
@@ -92,22 +87,8 @@ class MessagingController:
             return
 
         contact_usernames = self.messaging_service.get_recent_contact_usernames(filter_text)
-        self._contact_name_to_username.clear()
-        self._username_to_contact_name.clear()
-
-        contact_names: list[str] = []
-        for username in contact_usernames:
-            contact_name = self.messaging_service.get_contact_name_by_username(username)
-            if not contact_name or contact_name.isspace():
-                contact_name = username
-            contact_names.append(contact_name)
-            self._contact_name_to_username[contact_name] = username
-            self._username_to_contact_name[username] = contact_name
-
         selected_contact_username = self.messaging_service.get_selected_contact_username()
-        selected_contact_contact_name = self._username_to_contact_name.get(selected_contact_username, "")
-
-        self.main_window.set_chat_list_recent_contacts(contact_names, selected_contact_contact_name)
+        self.main_window.set_chat_list_recent_contacts(contact_usernames, selected_contact_username)
 
     def handle_search_changed(self, filter_text: str) -> None:
         if self.main_window is None:
@@ -116,10 +97,7 @@ class MessagingController:
         self._refresh_contacts_list(filter_text)
         self._load_selected_contact_chat()
 
-    def handle_contact_selected(self, selected_display_name: str) -> None:
-        if not selected_display_name:
-            return
-        selected_username = self._contact_name_to_username.get(selected_display_name, "")
+    def handle_contact_selected(self, selected_username: str) -> None:
         if not selected_username:
             return
         self.messaging_service.select_contact_by_username(selected_username)

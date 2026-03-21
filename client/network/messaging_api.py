@@ -54,16 +54,6 @@ class MessagingAPI:
         return list(MOCK_FRIEND_REQUESTS)
 
     # TODO: implement this method when real APIs are implemented
-    def request_contact_name_by_username_from_server(self, username: str) -> str | None:
-        conversation = self._conversation_data_by_username.get(username, {})
-        if not isinstance(conversation, dict):
-            return None
-        name = conversation.get("name")
-        if isinstance(name, str):
-            return name
-        return None
-
-    # TODO: implement this method when real APIs are implemented
     def request_contact_messages_by_username_from_server(self, username: str) -> list[dict[str, object]]:
         conversation = self._conversation_data_by_username.get(username, {})
         if not isinstance(conversation, dict):

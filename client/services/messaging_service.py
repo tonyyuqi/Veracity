@@ -27,12 +27,6 @@ class MessagingService:
     def can_send_message(self, message_text: str) -> bool:
         return bool(message_text) and not message_text.isspace()
 
-    def get_selected_contact_name(self) -> str:
-        return self.get_contact_name_by_username(self._selected_contact_username)
-
-    def get_contact_name_by_username(self, username: str) -> str:
-        return self._protocol.get_contact_name(username)
-
     def get_selected_contact_last_seen_at(self) -> datetime:
         # TODO: fetch selected contact last-seen datetime from local database AND server
         return datetime.now()
