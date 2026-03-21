@@ -5,12 +5,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from crypto.access_token_crypto import AccessTokenCrypto
-from storage.database_types import AccessTokenDatabaseType
+from storage.database_types import AccessTokenDatabaseType, LastLoginStateDatabaseType
 from storage.local_database import LocalDatabase
 
 
 class AccessTokenManager:
     _KEY_FILENAME = "access_token_manager_aes256.key"
+    _LAST_LOGIN_USERNAME_ROW_ID = 1
 
     def __init__(self, db: LocalDatabase | None = None, master_key_path: str | Path | None = None) -> None:
         self.db = db or LocalDatabase()
@@ -54,6 +55,31 @@ class AccessTokenManager:
             if token_row is None:
                 return False
             orm_session.delete(token_row)
+            return True
+
+    def set_last_login_username(self, username: str) -> None:
+        normalized_username = self._normalize_non_empty(username, "username")
+        with self.db.session() as orm_session:
+            state_row = orm_session.get(LastLoginStateDatabaseType, self._LAST_LOGIN_USERNAME_ROW_ID)
+            if state_row is None:
+                state_row = LastLoginStateDatabaseType(id=self._LAST_LOGIN_USERNAME_ROW_ID, username=normalized_username)
+                orm_session.add(state_row)
+                return
+            state_row.username = normalized_username
+
+    def get_last_login_username(self) -> str | None:
+        with self.db.session() as orm_session:
+            state_row = orm_session.get(LastLoginStateDatabaseType, self._LAST_LOGIN_USERNAME_ROW_ID)
+        if state_row is None:
+            return None
+        return state_row.username
+
+    def clear_last_login_username(self) -> bool:
+        with self.db.session() as orm_session:
+            state_row = orm_session.get(LastLoginStateDatabaseType, self._LAST_LOGIN_USERNAME_ROW_ID)
+            if state_row is None:
+                return False
+            orm_session.delete(state_row)
             return True
 
     @staticmethod

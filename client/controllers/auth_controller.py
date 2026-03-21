@@ -25,6 +25,12 @@ class AuthController:
     def start(self) -> None:
         if self.login_window is None:
             self.bind(LoginWindow())
+        is_restored, restore_message = self.auth_service.restore_session()
+        if is_restored:
+            logger.info("Startup session restored for user: %s", self.auth_service.logged_in_username)
+            self._open_main_window()
+            return
+        logger.info("Startup session not restored: %s", restore_message)
         self.login_window.show()
         self.login_window.raise_()
         self.login_window.activateWindow()

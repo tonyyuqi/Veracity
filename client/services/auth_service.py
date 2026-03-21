@@ -20,8 +20,39 @@ class AuthService:
     def clear_session(self) -> None:
         if self._logged_in_username:
             self._token_manager.delete_access_token(self._logged_in_username)
+        self._token_manager.clear_last_login_username()
         self._access_token = ""
         self._logged_in_username = ""
+
+    def restore_session(self) -> tuple[bool, str]:
+        self._access_token = ""
+        self._logged_in_username = ""
+
+        last_login_username = self._token_manager.get_last_login_username()
+        if not last_login_username:
+            return False, "No remembered user."
+
+        remembered_access_token = self._token_manager.get_access_token(last_login_username)
+        if not remembered_access_token:
+            self._token_manager.clear_last_login_username()
+            return False, "Remembered session is missing."
+
+        session_server_validation_result = self.auth_api.request_session_from_server(remembered_access_token)
+        if not session_server_validation_result.is_success:
+            self._token_manager.delete_access_token(last_login_username)
+            self._token_manager.clear_last_login_username()
+            return False, session_server_validation_result.message
+
+        username_from_server = session_server_validation_result.data.get("username")
+        if username_from_server != last_login_username:
+            self._token_manager.delete_access_token(last_login_username)
+            self._token_manager.clear_last_login_username()
+            return False, "Session user mismatch. Please log in again."
+
+        self._logged_in_username = username_from_server
+        self._access_token = remembered_access_token
+        self._token_manager.set_last_login_username(username_from_server)
+        return True, f"Session restored. Welcome back, {self._logged_in_username}."
 
     def logout(self) -> tuple[bool, str]:
         if not self._access_token:
@@ -54,6 +85,7 @@ class AuthService:
         self._access_token = access_token
         self._logged_in_username = resolved_username
         self._token_manager.save_access_token(resolved_username, access_token)
+        self._token_manager.set_last_login_username(resolved_username)
         return True, f"Login success. Welcome, {self._logged_in_username}."
 
     def register(self, username: str, password: str, confirm_password: str) -> tuple[bool, str, str | None]:

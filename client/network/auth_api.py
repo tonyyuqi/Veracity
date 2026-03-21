@@ -1,24 +1,43 @@
 import json
 from dataclasses import dataclass
-from typing import Any
+from typing import TypedDict
 from urllib import error, request
 
 from network.base_api import BaseAPI
 from network.helpers.http_error_parser import HttpErrorParser
 
 
+class RegisterResponseData(TypedDict):
+    user_id: str
+    otp_uri: str
+
+
+class LoginResponseData(TypedDict):
+    access_token: str
+    token_type: str
+    expires_at: str
+    user_id: str
+    username: str
+
+
+class SessionResponseData(TypedDict):
+    user_id: str
+    username: str
+    session_id: str
+
+
 @dataclass(frozen=True)
 class LoginAPIResult:
     is_success: bool
     message: str
-    data: dict[str, Any] | None = None
+    data: LoginResponseData | None = None
 
 
 @dataclass(frozen=True)
 class RegisterAPIResult:
     is_success: bool
     message: str
-    data: dict[str, Any] | None = None
+    data: RegisterResponseData | None = None
 
 
 @dataclass(frozen=True)
@@ -31,7 +50,8 @@ class LogoutAPIResult:
 class SessionAPIResult:
     is_success: bool
     message: str
-    data: dict[str, Any] | None = None
+    data: SessionResponseData | None = None
+    status_code: int | None = None
 
 
 class AuthAPI(BaseAPI):
@@ -159,19 +179,19 @@ class AuthAPI(BaseAPI):
                 data = json.loads(raw_body) if raw_body else {}
                 if not isinstance(data, dict):
                     return SessionAPIResult(False, "Unexpected session response.")
-                return SessionAPIResult(True, "Session is valid.", data)
+                return SessionAPIResult(True, "Session is valid.", data, status_code=response.status)
         except error.HTTPError as http_error:
             response_body = http_error.read().decode("utf-8")
             detail = HttpErrorParser.extract_detail(response_body)
             if http_error.code == 400:
-                return SessionAPIResult(False, "Bad request.")
+                return SessionAPIResult(False, "Bad request.", status_code=http_error.code)
             if http_error.code == 401:
-                return SessionAPIResult(False, "Session expired or invalid.")
+                return SessionAPIResult(False, "Session expired or invalid.", status_code=http_error.code)
             if http_error.code == 500:
-                return SessionAPIResult(False, "Server internal error (500). Please try again later.")
+                return SessionAPIResult(False, "Server internal error (500). Please try again later.", status_code=http_error.code)
             if 500 <= http_error.code < 600:
-                return SessionAPIResult(False, f"Server error ({http_error.code}). Please try again later.")
-            return SessionAPIResult(False, f"Session check failed ({http_error.code}): {detail or 'Request failed with unknown error.'}")
+                return SessionAPIResult(False, f"Server error ({http_error.code}). Please try again later.", status_code=http_error.code)
+            return SessionAPIResult(False, f"Session check failed ({http_error.code}): {detail or 'Request failed with unknown error.'}", status_code=http_error.code)
         except (error.URLError, TimeoutError):
             return SessionAPIResult(False, "Cannot connect to server.")
         except json.JSONDecodeError:
