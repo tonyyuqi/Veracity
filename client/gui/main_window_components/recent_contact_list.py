@@ -1,14 +1,50 @@
+from enum import IntEnum
+
+from PySide6.QtCore import Qt  # pyright: ignore[reportMissingImports]
+from PySide6.QtCore import QRect  # pyright: ignore[reportMissingImports]
+from PySide6.QtGui import QColor, QPainter  # pyright: ignore[reportMissingImports]
 from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QLineEdit,
     QListWidget,
     QListWidgetItem,
     QSizePolicy,
+    QStyledItemDelegate,
     QVBoxLayout,
     QWidget,
 )
 
 
-class MainWindowChatListWidget(QWidget):
+class RecentContactListItemDataRole(IntEnum):
+    UNREAD_COUNT = int(Qt.ItemDataRole.UserRole)
+
+
+class _RecentContactUnreadBadgeDelegate(QStyledItemDelegate):
+    def paint(self, painter: QPainter, option, index) -> None:
+        super().paint(painter, option, index)
+
+        unread_count = index.data(RecentContactListItemDataRole.UNREAD_COUNT)
+        if not isinstance(unread_count, int) or unread_count <= 0:
+            return
+
+        badge_text = "99+" if unread_count > 99 else str(unread_count)
+        text_width = option.fontMetrics.horizontalAdvance(badge_text)
+        badge_width = max(18, text_width + 12)
+        badge_height = 18
+        badge_x = option.rect.right() - badge_width - 12
+        badge_y = option.rect.center().y() - (badge_height // 2)
+        badge_rect = QRect(badge_x, badge_y, badge_width, badge_height)
+
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#ef4444"))
+        painter.drawRoundedRect(badge_rect, 9, 9)
+        painter.setPen(QColor("#ffffff"))
+        painter.drawText(badge_rect, Qt.AlignmentFlag.AlignCenter, badge_text)
+        painter.restore()
+
+
+class MainWindowRecentContactListWidget(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._build_ui()
@@ -34,6 +70,7 @@ class MainWindowChatListWidget(QWidget):
         self.contacts_list = QListWidget()
         self.contacts_list.setObjectName("conversationList")
         self.contacts_list.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.contacts_list.setItemDelegate(_RecentContactUnreadBadgeDelegate(self.contacts_list))
 
         layout.addWidget(search_container)
         layout.addWidget(self.contacts_list)
@@ -44,11 +81,14 @@ class MainWindowChatListWidget(QWidget):
     def bind_contact_selected(self, handler) -> None:
         self.contacts_list.currentTextChanged.connect(handler)
 
-    def set_contacts(self, contact_names: list[str], selected_contact: str = "") -> None:
+    def set_contacts(self, contact_names: list[str], selected_contact: str = "", unread_counts: dict[str, int] | None = None) -> None:
         self.contacts_list.clear()
+        unread_count_map = unread_counts or {}
         selected_row = -1
         for contact_name in contact_names:
             item = QListWidgetItem(contact_name)
+            unread_count = max(0, int(unread_count_map.get(contact_name, 0)))
+            item.setData(RecentContactListItemDataRole.UNREAD_COUNT, unread_count)
             self.contacts_list.addItem(item)
             if selected_contact and contact_name == selected_contact:
                 selected_row = self.contacts_list.count() - 1

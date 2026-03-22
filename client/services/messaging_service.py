@@ -11,50 +11,53 @@ class MessagingService:
     def __init__(self, logged_in_username: str = "", protocol: MessagingProtocol = None) -> None:
         self._logged_in_username = logged_in_username
         self._protocol = protocol or MessagingProtocol(logged_in_username)
-        self._selected_contact_username = ""
 
     # MARK: controller layer query interfaces
 
     def get_recent_contact_usernames(self, filter_text: str = "") -> list[str]:
         return self._protocol.get_contact_usernames(filter_text)
 
-    def get_selected_contact_username(self) -> str:
-        return self._selected_contact_username
+    def get_contacts_unread_counts(self, contact_usernames: list[str]) -> dict[str, int]:
+        if not contact_usernames:
+            return {}
+        return self._protocol.get_contacts_unread_counts(contact_usernames)
 
-    def get_friend_requests(self) -> list[str]:
-        return self._protocol.get_friend_requests()
+    def has_recent_chat(self, username: str) -> bool:
+        return self._protocol.has_contact(username)
 
     def can_send_message(self, message_text: str) -> bool:
         return bool(message_text) and not message_text.isspace()
 
-    def get_selected_contact_last_seen_at(self) -> datetime:
+    def get_contact_last_seen_at(self, contact_username: str) -> datetime:
         # TODO: fetch selected contact last-seen datetime from local database AND server
+        if not contact_username:
+            return datetime.now()
         return datetime.now()
 
-    def get_selected_contact_chat_items(self) -> list[AnyMessage]:
-        messages = self._protocol.get_chat_messages(self._selected_contact_username)
+    def get_contact_chat_items(self, contact_username: str) -> list[AnyMessage]:
+        if not contact_username:
+            return []
+        messages = self._protocol.get_chat_messages(contact_username)
         return self._build_chat_items_with_timestamps(messages)
 
-    def get_self_destruct_timer_option_for_selected_contact(self) -> MessageDestructTimerOption:
-        if not self._selected_contact_username:
+    def get_self_destruct_timer_option_for_contact(self, contact_username: str) -> MessageDestructTimerOption:
+        if not contact_username:
             return MessageDestructTimerOption.OFF
-        return self._protocol.get_destruct_timer_option(self._selected_contact_username)
+        return self._protocol.get_destruct_timer_option(contact_username)
 
     # MARK: controller layer command interfaces
 
-    def select_contact_by_username(self, username: str) -> None:
-        if self._protocol.has_contact(username):
-            self._selected_contact_username = username
-
-    def send_message_to_selected_contact(self, message_text: str) -> None:
-        if not self.can_send_message(message_text):
+    def send_message_to_contact(self, contact_username: str, message_text: str) -> None:
+        if not contact_username or not self.can_send_message(message_text):
             return
-        self._protocol.send_message(self._selected_contact_username, message_text)
+        self._protocol.send_message(contact_username, message_text)
 
-    def set_self_destruct_timer_option_for_selected_contact(self, selected_option: MessageDestructTimerOption) -> None:
-        if not self._selected_contact_username:
+    def set_self_destruct_timer_option_for_contact(
+        self, contact_username: str, selected_option: MessageDestructTimerOption
+    ) -> None:
+        if not contact_username:
             return
-        self._protocol.set_destruct_timer_option(self._selected_contact_username, selected_option)
+        self._protocol.set_destruct_timer_option(contact_username, selected_option)
 
     def start_receiving_incoming_messages(self) -> None:
         self._protocol.start_receiving()

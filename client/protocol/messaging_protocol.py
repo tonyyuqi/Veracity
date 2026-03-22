@@ -54,6 +54,9 @@ class MessagingProtocol:
     def get_contact_name(self, username: str) -> str:
         return self._api.request_contact_name_by_username_from_server(username) or username
 
+    def get_contacts_unread_counts(self, contact_usernames: list[str]) -> dict[str, int]:
+        return self._api.request_contacts_unread_counts_from_server(contact_usernames)
+
     def has_contact(self, username: str) -> bool:
         return self._api.request_has_contact_from_server(username)
 

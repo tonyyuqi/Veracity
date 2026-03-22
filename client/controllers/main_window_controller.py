@@ -1,0 +1,20 @@
+from controllers.contacts_controller import ContactsController
+from controllers.messaging_controller import MessagingController
+from gui.main_window import MainWindow
+
+
+class MainWindowController:
+    def __init__(
+        self,
+        logged_in_username: str = "",
+        contacts_controller: ContactsController = None,
+        messaging_controller: MessagingController = None,
+    ) -> None:
+        self.contacts_controller = contacts_controller or ContactsController(logged_in_username=logged_in_username)
+        self.messaging_controller = messaging_controller or MessagingController(logged_in_username=logged_in_username)
+        self.main_window: MainWindow | None = None
+
+    def bind(self, main_window: MainWindow) -> None:
+        self.main_window = main_window
+        self.contacts_controller.bind(main_window)
+        self.messaging_controller.bind(main_window)
