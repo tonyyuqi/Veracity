@@ -1,5 +1,3 @@
-from PySide6.QtWidgets import QWidget  # pyright: ignore[reportMissingImports]
-
 from gui.main_window_components.chat_view import MainWindowChatView
 from gui.main_window import MainWindow
 from models.any_message import AnyMessage, AnyMessageType
@@ -14,6 +12,7 @@ class MessagingController:
         self.messaging_service = messaging_service or MessagingService(logged_in_username=logged_in_username)
         self.main_window: MainWindow | None = None
         self.chat_view: MainWindowChatView | None = None
+        self._selected_contact_username = ""
         self._active_search_filter_text = ""
 
     def bind(self, main_window) -> None:
@@ -27,16 +26,14 @@ class MessagingController:
         self.chat_view.bind_self_destruct_timer_changed(self.handle_self_destruct_timer_changed)
         self.main_window.set_chat_view(self.chat_view)
         self.main_window.bind_send_message(self.handle_send_message)
-        self.main_window.set_friend_request_view(QWidget())
-        self._refresh_contacts_list()
-        self.main_window.set_friend_request_list(self.messaging_service.get_friend_requests())
+        self._refresh_recent_contacts_list()
         self._load_selected_contact_chat()
         self.messaging_service.start_receiving_incoming_messages()
 
     def _refresh_ui_for_incoming_message(self, _username: str, _message: AnyMessage) -> None:
         if self.main_window is None:
             return
-        self._refresh_contacts_list(self._active_search_filter_text)
+        self._refresh_recent_contacts_list()
         self._load_selected_contact_chat()
 
     def _handle_message_status_update(self, message_id: str, status: str) -> None:
@@ -46,7 +43,7 @@ class MessagingController:
     def _handle_message_destruct_timer_update(self, username: str, option: MessageDestructTimerOption) -> None:
         if self.chat_view is None:
             return
-        if username != self.messaging_service.get_selected_contact_username():
+        if username != self._selected_contact_username:
             # Only active-chat UI is updated here; service already handles data updates for all contacts.
             return
         self.chat_view.set_message_destruct_timer_option(option)
@@ -54,23 +51,25 @@ class MessagingController:
     def _load_selected_contact_chat(self) -> None:
         if self.chat_view is None:
             return
-        selected_username = self.messaging_service.get_selected_contact_username()
+        selected_username = self._selected_contact_username
 
-        if not selected_username or not self.messaging_service.get_recent_contact_usernames():
+        if not selected_username:
             self.chat_view.set_header("")
             self.chat_view.set_last_seen_at_label("")
             self.chat_view.set_message_destruct_timer_option(MessageDestructTimerOption.OFF)
             self.chat_view.clear_timeline()
             return
 
-        last_seen_at = self.messaging_service.get_selected_contact_last_seen_at()
+        last_seen_at = self.messaging_service.get_contact_last_seen_at(selected_username)
         last_seen_text = DatetimeUtils.format_timestamp_text_for_chats(last_seen_at)
         self.chat_view.set_header(selected_username)
         self.chat_view.set_last_seen_at_label(f"Last Seen: {last_seen_text}")
-        self.chat_view.set_message_destruct_timer_option(self.messaging_service.get_self_destruct_timer_option_for_selected_contact())
+        self.chat_view.set_message_destruct_timer_option(
+            self.messaging_service.get_self_destruct_timer_option_for_contact(selected_username)
+        )
         self.chat_view.clear_timeline()
 
-        for item in self.messaging_service.get_selected_contact_chat_items():
+        for item in self.messaging_service.get_contact_chat_items(selected_username):
             if item.type == AnyMessageType.TIMESTAMP:
                 self.chat_view.add_timestamp(item)
                 continue
@@ -82,25 +81,21 @@ class MessagingController:
         self.chat_view.add_bottom_spacing()
         self.chat_view.scroll_to_bottom()
 
-    def _refresh_contacts_list(self, filter_text: str = "") -> None:
+    def _refresh_recent_contacts_list(self, filter_text: str | None = None) -> None:
         if self.main_window is None:
             return
-
-        contact_usernames = self.messaging_service.get_recent_contact_usernames(filter_text)
-        selected_contact_username = self.messaging_service.get_selected_contact_username()
-        self.main_window.set_chat_list_recent_contacts(contact_usernames, selected_contact_username)
+        if filter_text is not None:
+            self._active_search_filter_text = filter_text
+        recent_contacts_usernames = self.messaging_service.get_recent_contact_usernames(self._active_search_filter_text)
+        self.main_window.set_chat_list_recent_contacts(recent_contacts_usernames, self._selected_contact_username)
 
     def handle_search_changed(self, filter_text: str) -> None:
-        if self.main_window is None:
-            return
-        self._active_search_filter_text = filter_text
-        self._refresh_contacts_list(filter_text)
-        self._load_selected_contact_chat()
+        self._refresh_recent_contacts_list(filter_text)
 
     def handle_contact_selected(self, selected_username: str) -> None:
-        if not selected_username:
+        if not selected_username or not self.messaging_service.has_recent_chat(selected_username):
             return
-        self.messaging_service.select_contact_by_username(selected_username)
+        self._selected_contact_username = selected_username
         self._load_selected_contact_chat()
 
     def handle_send_message(self) -> None:
@@ -109,10 +104,13 @@ class MessagingController:
         message_text = self.main_window.get_message_input_text()
         if not self.messaging_service.can_send_message(message_text):
             return
-        self.messaging_service.send_message_to_selected_contact(message_text)
+        self.messaging_service.send_message_to_contact(self._selected_contact_username, message_text)
         self.main_window.clear_message_input()
         self._load_selected_contact_chat()
 
     def handle_self_destruct_timer_changed(self, selected_option: MessageDestructTimerOption) -> None:
-        self.messaging_service.set_self_destruct_timer_option_for_selected_contact(selected_option)
+        self.messaging_service.set_self_destruct_timer_option_for_contact(
+            self._selected_contact_username,
+            selected_option,
+        )
         self._load_selected_contact_chat()

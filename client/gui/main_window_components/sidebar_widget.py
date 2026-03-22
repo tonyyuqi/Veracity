@@ -7,7 +7,7 @@ from styles.icon_loader import load_icon
 
 class MainWindowSidebarSection(IntEnum):
     MESSAGES = 0
-    FRIEND_REQUESTS = 1
+    CONTACTS_AND_FRIEND_REQUESTS = 1
 
 
 class MainWindowSidebarWidget(QFrame):
@@ -33,13 +33,18 @@ class MainWindowSidebarWidget(QFrame):
         self.messages_button.setIconSize(QSize(18, 18))
         self.messages_button.setToolTip("Messages")
 
-        self.friend_requests = QToolButton()
-        self.friend_requests.setObjectName("sectionButton")
-        self.friend_requests.setCheckable(True)
-        self.friend_requests.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
-        self.friend_requests.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_FileDialogDetailedView))
-        self.friend_requests.setIconSize(QSize(18, 18))
-        self.friend_requests.setToolTip("Friend Requests")
+        self.contacts_and_friend_requests_button = QToolButton()
+        self.contacts_and_friend_requests_button.setObjectName("sectionButton")
+        self.contacts_and_friend_requests_button.setCheckable(True)
+        self.contacts_and_friend_requests_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self.contacts_and_friend_requests_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_FileDialogDetailedView))
+        self.contacts_and_friend_requests_button.setIconSize(QSize(18, 18))
+        self.contacts_and_friend_requests_button.setToolTip("Friend Requests")
+
+        self.section_buttons: dict[MainWindowSidebarSection, QToolButton] = {
+            MainWindowSidebarSection.MESSAGES: self.messages_button,
+            MainWindowSidebarSection.CONTACTS_AND_FRIEND_REQUESTS: self.contacts_and_friend_requests_button,
+        }
 
         self.logout_button = QToolButton()
         self.logout_button.setObjectName("logoutButton")
@@ -49,19 +54,19 @@ class MainWindowSidebarWidget(QFrame):
         self.logout_button.setToolTip("Logout")
 
         layout.addWidget(self.messages_button)
-        layout.addWidget(self.friend_requests)
+        layout.addWidget(self.contacts_and_friend_requests_button)
         layout.addStretch(1)
         layout.addWidget(self.logout_button)
 
     def bind_messages_clicked(self, handler) -> None:
         self.messages_button.clicked.connect(handler)
 
-    def bind_friend_requests_clicked(self, handler) -> None:
-        self.friend_requests.clicked.connect(handler)
+    def bind_contacts_and_friend_requests_clicked(self, handler) -> None:
+        self.contacts_and_friend_requests_button.clicked.connect(handler)
 
     def bind_logout_clicked(self, handler) -> None:
         self.logout_button.clicked.connect(handler)
 
     def update_section_button_selection(self, section: MainWindowSidebarSection) -> None:
-        self.messages_button.setChecked(section == MainWindowSidebarSection.MESSAGES)
-        self.friend_requests.setChecked(section == MainWindowSidebarSection.FRIEND_REQUESTS)
+        for target_section, button in self.section_buttons.items():
+            button.setChecked(section == target_section)

@@ -1,6 +1,6 @@
 import logging
 
-from controllers.messaging_controller import MessagingController
+from controllers.main_window_controller import MainWindowController
 from gui.login_window import LoginWindow
 from gui.main_window import MainWindow
 from gui.otp_window import OTPWindow
@@ -18,7 +18,7 @@ class AuthController:
         self.register_window = None
         self.otp_window = None
         self.main_window = None
-        self.messaging_controller = None
+        self.main_window_controller = None
         self._pending_username = ""
         self._pending_password = ""
 
@@ -45,8 +45,8 @@ class AuthController:
     def _open_main_window(self) -> None:
         if self.main_window is None:
             self.main_window = MainWindow()
-            self.messaging_controller = MessagingController(logged_in_username=self.auth_service.logged_in_username)
-            self.messaging_controller.bind(self.main_window)
+            self.main_window_controller = MainWindowController(logged_in_username=self.auth_service.logged_in_username)
+            self.main_window_controller.bind(self.main_window)
             self.main_window.bind_logout_clicked(self.handle_logout_requested)
             self.main_window.open()
         if self.login_window is not None:
@@ -113,7 +113,7 @@ class AuthController:
 
         self.main_window.close()
         self.main_window = None
-        self.messaging_controller = None
+        self.main_window_controller = None
         self._pending_username = ""
         self._pending_password = ""
 

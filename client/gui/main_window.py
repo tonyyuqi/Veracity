@@ -17,7 +17,7 @@ from gui.main_window_components.sidebar_widget import MainWindowSidebarSection, 
 
 class MainWindow(QWidget):
     MESSAGES_SECTION = MainWindowSidebarSection.MESSAGES
-    FRIEND_REQUESTS_SECTION = MainWindowSidebarSection.FRIEND_REQUESTS
+    CONTACTS_AND_FRIEND_REQUESTS_SECTION = MainWindowSidebarSection.CONTACTS_AND_FRIEND_REQUESTS
 
     def __init__(self) -> None:
         super().__init__()
@@ -53,7 +53,7 @@ class MainWindow(QWidget):
     def _build_sidebar(self, parent_splitter: QSplitter) -> None:
         self.sidebar = MainWindowSidebarWidget()
         self.sidebar.bind_messages_clicked(self.show_messages_section)
-        self.sidebar.bind_friend_requests_clicked(self.show_friend_requests_section)
+        self.sidebar.bind_contacts_and_friend_requests_clicked(self.show_contacts_and_friend_requests_section)
         parent_splitter.addWidget(self.sidebar)
 
     def _build_content_panes(self, parent_splitter: QSplitter) -> None:
@@ -163,8 +163,8 @@ class MainWindow(QWidget):
     def show_messages_section(self) -> None:
         self._show_section_and_sync_all_panes(self.MESSAGES_SECTION)
 
-    def show_friend_requests_section(self) -> None:
-        self._show_section_and_sync_all_panes(self.FRIEND_REQUESTS_SECTION)
+    def show_contacts_and_friend_requests_section(self) -> None:
+        self._show_section_and_sync_all_panes(self.CONTACTS_AND_FRIEND_REQUESTS_SECTION)
 
     def set_default_window_size(self) -> None:
         target_screen = self.screen() or QApplication.primaryScreen()
