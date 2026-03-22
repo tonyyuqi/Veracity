@@ -7,3 +7,6 @@ class ContactsService:
 
     def get_friend_requests(self) -> list[str]:
         return self._protocol.get_friend_requests()
+
+    def get_contact_usernames(self) -> list[str]:
+        return self._protocol.get_contact_usernames()

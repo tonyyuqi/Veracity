@@ -39,7 +39,7 @@ class MainWindowSidebarWidget(QFrame):
         self.contacts_and_friend_requests_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         self.contacts_and_friend_requests_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_FileDialogDetailedView))
         self.contacts_and_friend_requests_button.setIconSize(QSize(18, 18))
-        self.contacts_and_friend_requests_button.setToolTip("Friend Requests")
+        self.contacts_and_friend_requests_button.setToolTip("Contacts and Friend Requests")
 
         self.section_buttons: dict[MainWindowSidebarSection, QToolButton] = {
             MainWindowSidebarSection.MESSAGES: self.messages_button,

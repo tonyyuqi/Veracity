@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
 )
 
 from gui.main_window_components.chat_list import MainWindowChatListWidget
-from gui.main_window_components.friend_request_list import MainWindowFriendRequestListWidget
+from gui.main_window_components.contact_and_friend_request_list import MainWindowContactAndFriendRequestListWidget
 from gui.main_window_components.message_composer import MainWindowMessageComposerWidget
 from gui.main_window_components.sidebar_widget import MainWindowSidebarSection, MainWindowSidebarWidget
 
@@ -26,7 +26,7 @@ class MainWindow(QWidget):
         self.setObjectName("mainWindowRoot")
 
         self.chat_view: QWidget | None = None
-        self.friend_request_view: QWidget | None = None
+        self.contacts_and_friend_requests_view: QWidget | None = None
 
         self._build_ui()
 
@@ -63,10 +63,10 @@ class MainWindow(QWidget):
         self.detail_stack.setObjectName("detailStack")
 
         self.chat_list_widget = MainWindowChatListWidget()
-        self.friend_request_list_widget = MainWindowFriendRequestListWidget()
+        self.contact_and_friend_request_list_widget = MainWindowContactAndFriendRequestListWidget()
 
         self.list_stack.addWidget(self.chat_list_widget)
-        self.list_stack.addWidget(self.friend_request_list_widget)
+        self.list_stack.addWidget(self.contact_and_friend_request_list_widget)
 
         self.message_composer = MainWindowMessageComposerWidget()
         self.chat_history_container = QWidget()
@@ -75,14 +75,14 @@ class MainWindow(QWidget):
         self.chat_history_layout.setContentsMargins(0, 0, 0, 0)
         self.chat_history_layout.setSpacing(0)
         self.chat_history_container.setLayout(self.chat_history_layout)
-        self.friend_request_detail_container = QWidget()
-        self.friend_request_detail_container.setObjectName("friendRequestDetailContainer")
-        self.friend_request_detail_layout = QVBoxLayout()
-        self.friend_request_detail_layout.setContentsMargins(0, 0, 0, 0)
-        self.friend_request_detail_layout.setSpacing(0)
-        self.friend_request_detail_container.setLayout(self.friend_request_detail_layout)
+        self.contact_and_friend_request_detail_container = QWidget()
+        self.contact_and_friend_request_detail_container.setObjectName("contactAndFriendRequestDetailContainer")
+        self.contact_and_friend_request_detail_layout = QVBoxLayout()
+        self.contact_and_friend_request_detail_layout.setContentsMargins(0, 0, 0, 0)
+        self.contact_and_friend_request_detail_layout.setSpacing(0)
+        self.contact_and_friend_request_detail_container.setLayout(self.contact_and_friend_request_detail_layout)
         self._set_detail_widget(0, self._build_chat_page_container())
-        self._set_detail_widget(1, self.friend_request_detail_container)
+        self._set_detail_widget(1, self.contact_and_friend_request_detail_container)
 
         parent_splitter.addWidget(self.list_stack)
         parent_splitter.addWidget(self.detail_stack)
@@ -114,18 +114,18 @@ class MainWindow(QWidget):
         self.chat_view = chat_view
         self.chat_history_layout.addWidget(chat_view)
 
-    def set_friend_request_view(self, friend_request_view: QWidget) -> None:
-        if self.friend_request_view is not None:
-            self.friend_request_detail_layout.removeWidget(self.friend_request_view)
-            self.friend_request_view.setParent(None)
-        self.friend_request_view = friend_request_view
-        self.friend_request_detail_layout.addWidget(friend_request_view)
+    def set_contact_and_friend_request_detail_view(self, contact_and_friend_request_detail_view: QWidget) -> None:
+        if self.contacts_and_friend_requests_view is not None:
+            self.contact_and_friend_request_detail_layout.removeWidget(self.contacts_and_friend_requests_view)
+            self.contacts_and_friend_requests_view.setParent(None)
+        self.contacts_and_friend_requests_view = contact_and_friend_request_detail_view
+        self.contact_and_friend_request_detail_layout.addWidget(contact_and_friend_request_detail_view)
 
     def set_chat_list_recent_contacts(self, contact_names: list[str], selected_contact: str = "") -> None:
         self.chat_list_widget.set_contacts(contact_names, selected_contact)
  
-    def set_friend_request_list(self, request_texts: list[str]) -> None:
-        self.friend_request_list_widget.set_friend_requests(request_texts)
+    def set_contact_and_friend_request_list(self, friend_request_texts: list[str], contact_usernames: list[str]) -> None:
+        self.contact_and_friend_request_list_widget.set_friend_requests_and_contacts(friend_request_texts, contact_usernames)
 
     def get_message_input_text(self) -> str:
         return self.message_composer.get_message_text()

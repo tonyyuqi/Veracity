@@ -11,5 +11,8 @@ class ContactsController:
 
     def bind(self, main_window: MainWindow) -> None:
         self.main_window = main_window
-        self.main_window.set_friend_request_view(QWidget())
-        self.main_window.set_friend_request_list(self.contacts_service.get_friend_requests())
+        self.main_window.set_contact_and_friend_request_detail_view(QWidget())
+        self.main_window.set_contact_and_friend_request_list(
+            self.contacts_service.get_friend_requests(),
+            self.contacts_service.get_contact_usernames(),
+        )
