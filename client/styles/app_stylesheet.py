@@ -383,4 +383,20 @@ QLabel#chatMessageStatus {
     color: #999999;
     background-color: transparent;
 }
+
+QWidget#contactDetailPanel,
+QWidget#friendRequestDetailPanel {
+    background-color: #ffffff;
+}
+
+QLabel#contactDetailUsername {
+    font-size: 18px;
+    font-weight: 600;
+    color: #2c2c2c;
+}
+
+QLabel#friendRequestDetailText {
+    font-size: 15px;
+    color: #2c2c2c;
+}
 """
