@@ -6,7 +6,7 @@ from conftest import (
     sign_session_bind,
 )
 from database import get_session
-from models import Device, Session
+from models import Device, Session, User
 from services.auth.sessions import check_session_token, hash_token
 
 
@@ -220,24 +220,15 @@ def test_bind_session_device_rejects_different_device_when_already_bound(client)
 
     second_payload, second_identity = make_prekey_bundle_registration_payload(20, username="alice")
     with get_session() as session:
-        session.query(Device).filter_by(id=first_device_id).update(
-            {Device.is_active: False},
-            synchronize_session=False,
-        )
-        session.add(
-            Device(
-                user_id=register_data["user_id"],
-                is_active=True,
-                ik_pub_sig=second_payload["identity_signing_key"],
-                ik_pub_dh=second_payload["identity_dh_key"],
-            )
-        )
-        session.flush()
-        second_device = session.query(Device).filter_by(
+        user = session.query(User).filter_by(id=register_data["user_id"]).one()
+        second_device = Device(
             user_id=register_data["user_id"],
-            is_active=True,
             ik_pub_sig=second_payload["identity_signing_key"],
-        ).one()
+            ik_pub_dh=second_payload["identity_dh_key"],
+        )
+        session.add(second_device)
+        session.flush()
+        user.active_device_id = second_device.id
         second_device_id = second_device.id
 
     different_device_bind = client.put(

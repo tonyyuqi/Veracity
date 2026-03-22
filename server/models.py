@@ -24,6 +24,7 @@ class User(Base):
     username: Mapped[str] = mapped_column(String(30), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(256))
     otp_secret: Mapped[str] = mapped_column(String(32))
+    active_device_id: Mapped[str | None] = mapped_column(String(36), default=None)
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
     sessions: Mapped[list["Session"]] = relationship(back_populates="user")
     devices: Mapped[list["Device"]] = relationship(back_populates="user")
@@ -46,22 +47,9 @@ class Session(Base):
 
 class Device(Base):
     __tablename__ = "devices"
-    # Equivalent SQL:
-    #   CREATE UNIQUE INDEX uq_devices_active_user
-    #   ON devices(user_id) WHERE is_active = 1;
-    # Effect: at most one active device per user.
-    __table_args__ = (
-        Index(
-            "uq_devices_active_user",
-            "user_id",
-            unique=True,
-            sqlite_where=text("is_active = 1"),
-        ),
-    )
 
     id: Mapped[str] = mapped_column(primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
-    is_active: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
     last_seen_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
 

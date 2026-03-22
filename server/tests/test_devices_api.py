@@ -14,7 +14,7 @@ from conftest import (
     sign_bundle,
 )
 from database import get_session
-from models import Device, OneTimePrekey, SignedPreKey
+from models import Device, OneTimePrekey, SignedPreKey, User
 from schemas.devices import PrekeyBundleRegistrationRequest
 from services import devices as devices_service
 
@@ -98,8 +98,9 @@ def test_register_prekey_bundle_creates_active_device_and_initial_keys(client):
 
     with get_session() as session:
         device = session.query(Device).filter_by(id=device_id).one()
+        user = session.query(User).filter_by(id=register_data["user_id"]).one()
         assert device.user_id == register_data["user_id"]
-        assert device.is_active is True
+        assert user.active_device_id == device.id
         assert device.ik_pub_sig == payload["identity_signing_key"]
         assert device.ik_pub_dh == payload["identity_dh_key"]
 
@@ -259,12 +260,12 @@ def test_register_prekey_bundle_deactivates_previous_active_device(client):
     assert second_response.status_code == 201
 
     with get_session() as session:
+        user = session.query(User).filter_by(id=register_data["user_id"]).one()
         devices = session.query(Device).filter_by(user_id=register_data["user_id"]).all()
-        active_devices = [device for device in devices if device.is_active]
         assert len(devices) == 2
-        assert len(active_devices) == 1
-        assert active_devices[0].id == second_response.json()["device_id"]
-        assert active_devices[0].ik_pub_sig == second_payload["identity_signing_key"]
+        assert user.active_device_id == second_response.json()["device_id"]
+        active_device = session.query(Device).filter_by(id=user.active_device_id).one()
+        assert active_device.ik_pub_sig == second_payload["identity_signing_key"]
 
 
 def test_register_prekey_bundle_rolls_back_on_failure(test_db, client, monkeypatch: pytest.MonkeyPatch):
@@ -285,6 +286,8 @@ def test_register_prekey_bundle_rolls_back_on_failure(test_db, client, monkeypat
         )
 
     with get_session() as session:
+        user = session.query(User).filter_by(id=register_data["user_id"]).one()
+        assert user.active_device_id is None
         devices = session.query(Device).filter_by(user_id=register_data["user_id"]).all()
         assert devices == []
         assert session.query(SignedPreKey).count() == 0
@@ -329,7 +332,8 @@ def test_replace_signed_prekey_retires_current_and_cleans_expired_entries(
         signed_prekey_expires_at=signed_prekey_expires_at,
     )
     with get_session() as session:
-        device = session.query(Device).filter_by(user_id=register_data["user_id"], is_active=True).one()
+        user = session.query(User).filter_by(id=register_data["user_id"]).one()
+        device = session.query(Device).filter_by(id=user.active_device_id).one()
         session.add_all(
             [
                 SignedPreKey(
@@ -363,7 +367,8 @@ def test_replace_signed_prekey_retires_current_and_cleans_expired_entries(
     assert response.content == b""
 
     with get_session() as session:
-        device = session.query(Device).filter_by(user_id=register_data["user_id"], is_active=True).one()
+        user = session.query(User).filter_by(id=register_data["user_id"]).one()
+        device = session.query(Device).filter_by(id=user.active_device_id).one()
         signed_prekeys = session.query(SignedPreKey).filter_by(device_id=device.id).all()
         current_prekeys = [prekey for prekey in signed_prekeys if prekey.is_current]
         assert len(current_prekeys) == 1
@@ -525,7 +530,8 @@ def test_upload_one_time_prekeys_stores_new_keys(client):
     assert response.json() == {"uploaded": 2}
 
     with get_session() as session:
-        device = session.query(Device).filter_by(user_id=register_data["user_id"], is_active=True).one()
+        user = session.query(User).filter_by(id=register_data["user_id"]).one()
+        device = session.query(Device).filter_by(id=user.active_device_id).one()
         onetime_prekeys = session.query(OneTimePrekey).filter_by(device_id=device.id).all()
         assert len(onetime_prekeys) == 5
 
@@ -580,7 +586,8 @@ def test_claim_prekey_bundle_returns_bundle_and_consumes_oldest_opk(client):
     assert register_response.status_code == 201
 
     with get_session() as session:
-        bob_device = session.query(Device).filter_by(user_id=bob_register["user_id"], is_active=True).one()
+        bob_user = session.query(User).filter_by(id=bob_register["user_id"]).one()
+        bob_device = session.query(Device).filter_by(id=bob_user.active_device_id).one()
         bob_spk = session.query(SignedPreKey).filter_by(device_id=bob_device.id, is_current=True).one()
         opks = (
             session.query(OneTimePrekey)
@@ -593,12 +600,13 @@ def test_claim_prekey_bundle_returns_bundle_and_consumes_oldest_opk(client):
         expected_ids = [prekey.prekey_id for prekey in opks]
         expected_pubs = [prekey.public_key for prekey in opks]
 
-    first_claim = client.post("/users/BOB/prekey-bundle", headers=alice_headers)
+    first_claim = client.post("/users/bob/prekey-bundle", headers=alice_headers)
     second_claim = client.post("/users/bob/prekey-bundle", headers=alice_headers)
     third_claim = client.post("/users/bob/prekey-bundle", headers=alice_headers)
 
     assert first_claim.status_code == 200
     assert first_claim.json() == {
+        "username": "bob",
         "device_id": bob_device_id,
         "identity_signing_key": bob_payload["identity_signing_key"],
         "identity_dh_key": bob_payload["identity_dh_key"],
@@ -653,7 +661,8 @@ def test_claim_prekey_bundle_returns_404_when_bundle_is_unavailable(client):
     assert register_response.status_code == 201
 
     with get_session() as session:
-        device = session.query(Device).filter_by(user_id=carol_register["user_id"], is_active=True).one()
+        carol_user = session.query(User).filter_by(id=carol_register["user_id"]).one()
+        device = session.query(Device).filter_by(id=carol_user.active_device_id).one()
         session.query(SignedPreKey).filter_by(device_id=device.id, is_current=True).update(
             {SignedPreKey.is_current: False},
             synchronize_session=False,
@@ -682,10 +691,8 @@ def test_claim_prekey_bundle_returns_404_for_expired_current_signed_prekey(clien
     assert register_response.status_code == 201
 
     with get_session() as session:
-        device = session.query(Device).filter_by(
-            is_active=True,
-            ik_pub_sig=payload["identity_signing_key"],
-        ).one()
+        bob_user = session.query(User).filter_by(username="bob").one()
+        device = session.query(Device).filter_by(id=bob_user.active_device_id).one()
         signed_prekey = session.query(SignedPreKey).filter_by(device_id=device.id, is_current=True).one()
         signed_prekey.expires_at = datetime(2020, 1, 1, tzinfo=timezone.utc)
 

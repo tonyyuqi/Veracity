@@ -16,7 +16,7 @@ from schemas.devices import (
     SignedPreKeyPayload,
     SignedPreKeyReplacementRequest,
 )
-from services.auth.sessions import bind_session_record_to_device
+from services.auth.sessions import activate_device_session
 
 SIGNED_PREKEY_RETENTION = timedelta(days=7)
 
@@ -42,7 +42,10 @@ def _now_utc() -> datetime:
 
 
 def _require_active_device(session, user_id: str, device_id: str) -> Device:
-    device = session.query(Device).filter_by(id=device_id, user_id=user_id, is_active=True).one_or_none()
+    user = session.query(User).filter_by(id=user_id).one_or_none()
+    if user is None or user.active_device_id != device_id:
+        raise _unauthorized()
+    device = session.query(Device).filter_by(id=device_id, user_id=user_id).one_or_none()
     if device is None:
         raise _unauthorized()
     return device
@@ -114,19 +117,17 @@ def register_prekey_bundle(
     _require_future_signed_prekey(req.signed_prekey, now)
 
     with get_session() as session:
-        session.query(Device).filter_by(user_id=user_id, is_active=True).update(
-            {Device.is_active: False},
-            synchronize_session=False,
-        )
+        user = session.query(User).filter_by(id=user_id).one()
 
         device = Device(
             user_id=user_id,
-            is_active=True,
             ik_pub_sig=req.identity_signing_key,
             ik_pub_dh=req.identity_dh_key,
         )
         session.add(device)
         session.flush()
+
+        user.active_device_id = device.id
 
         session.add(
             SignedPreKey(
@@ -139,7 +140,7 @@ def register_prekey_bundle(
             )
         )
         _store_one_time_prekeys(session, device.id, req.one_time_prekeys)
-        bind_session_record_to_device(session, user_id, session_id, device.id, now)
+        activate_device_session(session, session_id, user_id, device.id, now)
 
         return PrekeyBundleRegistrationResponse(device_id=device.id)
 
@@ -227,7 +228,7 @@ def claim_prekey_bundle(username: str) -> PrekeyBundleClaimResponse:
         device = (
             session.query(Device)
             .join(User, Device.user_id == User.id)
-            .filter(User.username == canonical_username, Device.is_active.is_(True))
+            .filter(User.username == canonical_username, Device.id == User.active_device_id)
             .one_or_none()
         )
         if device is None:
@@ -249,6 +250,7 @@ def claim_prekey_bundle(username: str) -> PrekeyBundleClaimResponse:
             )
 
         return PrekeyBundleClaimResponse(
+            username=canonical_username,
             device_id=device.id,
             identity_signing_key=device.ik_pub_sig,
             identity_dh_key=device.ik_pub_dh,

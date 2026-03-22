@@ -1,10 +1,19 @@
 """
-Session bearer-token for auth.
+Session bearer-token lifecycle and device binding.
 
-We implement bearer tokens as opaque random secrets:
-- Client receives raw token once.
-- Server persistently stores a SHA-256 hash + expiry/revoke timestamp
-- Client sends raw token during auth. Server looks it up in storage
+Bearer tokens are opaque random secrets:
+- Client receives the raw token once at login.
+- Server stores only a SHA-256 hash, plus expiry/revoke timestamps.
+- On each request the client sends the raw token; the server hashes it
+  and looks up the matching session record.
+
+Architecture note — transaction boundaries
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Most public functions here manage their own transaction via get_session().
+The one deliberate exception is activate_device_session(), which accepts
+an external ORM session so callers can compose it into a larger atomic
+operation (e.g. register_prekey_bundle creates a device, stores prekeys,
+and binds the session all in one transaction).
 """
 
 from dataclasses import dataclass
@@ -18,27 +27,41 @@ from sqlalchemy.orm import Session as OrmSession
 from bundle import verify_session_bind_sig
 from config import cfg
 from database import get_session
-from models import Device, Session
+from models import Device, Session, User
 
 
 @dataclass(frozen=True)
 class AuthenticatedSession:
+    """Identity extracted from a valid bearer token.
+
+    Returned by check_session_token() and used as a FastAPI dependency
+    for routes that only need "is the user logged in?".
+
+    device_id is None until the session is explicitly bound to a device
+    (via PUT /auth/session/device or POST /devices/prekey-bundles).
+    """
+
     user_id: str
     username: str
-    # DO NOT DELETE THIS COMMENT
-    # `session_id` names the persisted server-side session record. 
-    # This is NOT a second credential like access token.
-    # Instead, session_id serves an important purposes: 
-    # - In PUT /auth/sesion/device, the bundle signature requires sesion_id
-    # - Without it, bind_signature becomes PV-SESSION-BIND\0<username>\0<device_id>
-    # - This is SAME for every session Bob ever creates
-    # - Attacker can replay this for ALL different sessions. 
+    # session_id names the persisted server-side session record.
+    # It is NOT a second credential — the bearer token is the only secret.
+    # session_id exists because the bind signature (PV-SESSION-BIND)
+    # includes it: PV-SESSION-BIND\0<session_id>\0<username>\0<device_id>.
+    # Without session_id, the signature would be identical across every
+    # session the user ever creates, allowing cross-session replay.
     session_id: str
     device_id: str | None
 
 
 @dataclass(frozen=True)
 class AuthenticatedDeviceSession:
+    """Stronger guarantee: user is logged in AND bound to an active device.
+
+    Returned by require_device_session(). Used as a FastAPI dependency for
+    routes that operate on device key material (SPK rotation, OPK upload,
+    prekey bundle claim).
+    """
+
     user_id: str
     username: str
     session_id: str
@@ -111,7 +134,10 @@ def _require_active_device(
     user_id: str,
     device_id: str,
 ) -> Device:
-    device = db_session.query(Device).filter_by(id=device_id, user_id=user_id, is_active=True).one_or_none()
+    user = db_session.query(User).filter_by(id=user_id).one_or_none()
+    if user is None or user.active_device_id != device_id:
+        raise _active_device_not_found()
+    device = db_session.query(Device).filter_by(id=device_id, user_id=user_id).one_or_none()
     if device is None:
         raise _active_device_not_found()
     return device
@@ -137,6 +163,11 @@ def _revoke_other_sessions(
 
 
 def create_session(user_id: str) -> tuple[str, datetime, str]:
+    """Create a new session and return (raw_token, expires_at, session_id).
+
+    The raw token is shown to the client exactly once; the server stores
+    only its SHA-256 hash.
+    """
     token = secrets.token_urlsafe(cfg.auth.token_bytes)
     token_hash = hash_token(token)
     created_at = _now_utc()
@@ -158,6 +189,10 @@ def create_session(user_id: str) -> tuple[str, datetime, str]:
 
 
 def check_session_token(token: str) -> AuthenticatedSession:
+    """Validate a bearer token and return the authenticated identity.
+
+    Raises 401 if the token is unknown, expired, or revoked.
+    """
     now = _now_utc()
 
     with get_session() as db_session:
@@ -172,6 +207,7 @@ def check_session_token(token: str) -> AuthenticatedSession:
 
 
 def revoke_session_token(token: str) -> None:
+    """Mark a session as revoked (logout). Raises 401 if already invalid."""
     now = _now_utc()
 
     with get_session() as db_session:
@@ -181,16 +217,22 @@ def revoke_session_token(token: str) -> None:
 
 
 def require_device_session(authenticated_session: AuthenticatedSession) -> AuthenticatedDeviceSession:
+    """Promote an AuthenticatedSession to an AuthenticatedDeviceSession.
+
+    This is the second tier of auth: the user must be logged in AND their
+    session must be bound to the user's current active device (identified
+    by User.active_device_id).
+
+    Returns 409 if logged in but no device is bound yet.
+    Returns 401 if the bound device is no longer the user's active device
+    (e.g. user registered a new device from another session).
+    """
     if authenticated_session.device_id is None:
         raise _active_device_session_required()
 
     with get_session() as db_session:
-        device = db_session.query(Device).filter_by(
-            id=authenticated_session.device_id,
-            user_id=authenticated_session.user_id,
-            is_active=True,
-        ).one_or_none()
-        if device is None:
+        user = db_session.query(User).filter_by(id=authenticated_session.user_id).one_or_none()
+        if user is None or user.active_device_id != authenticated_session.device_id:
             raise _unauthorized()
 
     return AuthenticatedDeviceSession(
@@ -206,6 +248,23 @@ def bind_session_to_device(
     device_id: str,
     bind_signature: str,
 ) -> AuthenticatedSession:
+    """Bind a session to an existing active device (PUT /auth/session/device).
+
+    This is the high-level entry point for *explicit* device binding, where
+    the user already has a registered device and wants to attach a new login
+    session to it.  Manages its own transaction.
+
+    Preconditions enforced here (not in activate_device_session) because
+    they are specific to this use case:
+    - Ed25519 bind signature must be valid (proves device private key ownership).
+    - Idempotent: re-binding to the same device just refreshes last_used_at.
+    - Conflict: binding to a *different* device is rejected (409).
+
+    For device *registration* (POST /devices/prekey-bundles), the caller
+    creates the device and calls activate_device_session() directly within
+    its own transaction — it doesn't go through this function because the
+    device is brand-new (no signature check needed, no conflict possible).
+    """
     now = _now_utc()
 
     with get_session() as db_session:
@@ -230,13 +289,9 @@ def bind_session_to_device(
         elif session_record.device_id is not None:
             raise _active_device_session_already_established()
         else:
-            session_record.device_id = device.id
-            session_record.last_used_at = now
-            _revoke_other_sessions(
-                db_session,
-                user_id=session_record.user_id,
-                keep_session_id=session_record.id,
-                now=now,
+            activate_device_session(
+                db_session, session_record.id,
+                session_record.user_id, device.id, now,
             )
 
         return AuthenticatedSession(
@@ -247,19 +302,33 @@ def bind_session_to_device(
         )
 
 
-def bind_session_record_to_device(
+def activate_device_session(
     db_session: OrmSession,
-    user_id: str,
     session_id: str,
+    user_id: str,
     device_id: str,
     now: datetime,
 ) -> None:
+    """Bind a session to a device and revoke all other sessions for the user.
+
+    This is the shared state-transition kernel used by both flows that
+    establish a device session:
+
+        1. Explicit bind (PUT /auth/session/device)
+           → bind_session_to_device() handles preconditions, then delegates here.
+        2. Device registration (POST /devices/prekey-bundles)
+           → register_prekey_bundle() calls this directly within its own
+             transaction, alongside device creation and prekey storage.
+
+    Why this function takes a db_session instead of managing its own:
+    Flow 2 must create a device, store prekeys, bind the session, and revoke
+    other sessions *atomically* — all in one transaction.  If this function
+    opened its own transaction, the device creation and session bind would
+    be in separate transactions and could diverge on failure.  By accepting
+    an external db_session, callers can compose this into any transaction
+    they own.
+    """
     session_record = _require_active_session_record(db_session, session_id, user_id, now)
     session_record.device_id = device_id
     session_record.last_used_at = now
-    _revoke_other_sessions(
-        db_session,
-        user_id=user_id,
-        keep_session_id=session_id,
-        now=now,
-    )
+    _revoke_other_sessions(db_session, user_id, session_id, now)

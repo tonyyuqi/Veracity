@@ -11,7 +11,7 @@ from conftest import (
     otp_from_uri,
 )
 from database import get_session
-from models import Device, OneTimePrekey
+from models import Device, OneTimePrekey, User
 from services import devices as devices_service
 
 
@@ -134,7 +134,8 @@ def test_duplicate_one_time_prekeys_are_not_accepted_across_uploads(client):
     assert duplicate_key_upload.json() == {"detail": "Resource conflict"}
 
     with get_session() as session:
-        device = session.query(Device).filter_by(user_id=register_data["user_id"], is_active=True).one()
+        user = session.query(User).filter_by(id=register_data["user_id"]).one()
+        device = session.query(Device).filter_by(id=user.active_device_id).one()
         duplicate_id_count = session.query(func.count(OneTimePrekey.prekey_id)).filter(
             OneTimePrekey.device_id == device.id,
             OneTimePrekey.prekey_id == duplicate_prekey["id"],
