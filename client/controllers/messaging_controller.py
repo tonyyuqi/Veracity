@@ -22,6 +22,7 @@ class MessagingController:
         self.messaging_service.subscribe_to_message_destruct_timer_updates(self._handle_message_destruct_timer_update)
         self.main_window.bind_recent_contact_list_search_changed(self.handle_search_changed)
         self.main_window.bind_recent_contact_list_contact_selected(self.handle_contact_selected)
+        self.main_window.bind_recent_contact_list_new_message_clicked(self.handle_new_message_clicked)
         self.chat_view = MainWindowChatView()
         self.chat_view.bind_self_destruct_timer_changed(self.handle_self_destruct_timer_changed)
         self.main_window.set_chat_view(self.chat_view)
@@ -100,6 +101,18 @@ class MessagingController:
         if not selected_username or not self.messaging_service.has_recent_chat(selected_username):
             return
         self._selected_contact_username = selected_username
+        self._load_selected_contact_chat()
+
+    def handle_new_message_clicked(self) -> None:
+        if self.main_window is None:
+            return
+        new_contact_username = self.main_window.prompt_new_message_contact_username()
+        if not new_contact_username:
+            return
+        self.messaging_service.create_recent_chat_for_contact_if_not_exists(new_contact_username)
+        self._selected_contact_username = new_contact_username
+        self._refresh_recent_contact_list()
+        self.main_window.show_messages_section()
         self._load_selected_contact_chat()
 
     def handle_send_message(self) -> None:

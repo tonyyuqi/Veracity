@@ -75,6 +75,9 @@ class MessagingProtocol:
     def get_destruct_timer_option(self, username: str) -> MessageDestructTimerOption:
         return self._destruct_timer_option_by_username.get(username, MessageDestructTimerOption.OFF)
 
+    def create_recent_chat_for_contact_if_not_exists(self, username: str) -> None:
+        self._api.create_recent_chat_for_contact_if_not_exists(username)
+
     # MARK: service layer interfaces
 
     def send_message(self, contact_username: str, message_text: str) -> None:

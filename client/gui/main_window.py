@@ -16,6 +16,7 @@ from gui.main_window_components.contact_and_friend_request_list import (
     ContactAndFriendRequestListItemType,
     MainWindowContactAndFriendRequestListWidget,
 )
+from gui.new_message_contact_prompt import NewMessageContactPromptDialog
 from gui.main_window_components.message_composer import MainWindowMessageComposerWidget
 from gui.main_window_components.sidebar_widget import MainWindowSidebarSection, MainWindowSidebarWidget
 
@@ -155,6 +156,9 @@ class MainWindow(QWidget):
     def bind_recent_contact_list_contact_selected(self, handler) -> None:
         self.recent_contact_list_widget.bind_contact_selected(handler)
 
+    def bind_recent_contact_list_new_message_clicked(self, handler) -> None:
+        self.recent_contact_list_widget.bind_new_message_clicked(handler)
+
     def bind_contact_or_friend_request_selected(self, handler: Callable[[ContactAndFriendRequestListItemType, str], None]) -> None:
         self.contact_and_friend_request_list_widget.bind_item_selected(handler)
 
@@ -163,6 +167,12 @@ class MainWindow(QWidget):
 
     def bind_logout_clicked(self, handler) -> None:
         self.sidebar.bind_logout_clicked(handler)
+
+    def prompt_new_message_contact_username(self) -> str | None:
+        dialog = NewMessageContactPromptDialog(self)
+        if dialog.exec() != NewMessageContactPromptDialog.DialogCode.Accepted:
+            return None
+        return dialog.get_contact_username()
 
     def confirm_logout(self) -> bool:
         confirm = QMessageBox.question(

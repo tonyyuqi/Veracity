@@ -4,9 +4,11 @@ from PySide6.QtCore import Qt  # pyright: ignore[reportMissingImports]
 from PySide6.QtCore import QRect  # pyright: ignore[reportMissingImports]
 from PySide6.QtGui import QColor, QPainter  # pyright: ignore[reportMissingImports]
 from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
+    QHBoxLayout,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QPushButton,
     QSizePolicy,
     QStyledItemDelegate,
     QVBoxLayout,
@@ -61,11 +63,24 @@ class MainWindowRecentContactListWidget(QWidget):
         search_layout.setSpacing(0)
         search_container.setLayout(search_layout)
 
+        search_row = QWidget()
+        search_row_layout = QHBoxLayout()
+        search_row_layout.setContentsMargins(0, 0, 0, 0)
+        search_row_layout.setSpacing(8)
+        search_row.setLayout(search_row_layout)
+
         self.search_input = QLineEdit()
         self.search_input.setObjectName("conversationSearchInput")
         self.search_input.setPlaceholderText("Search conversations")
         self.search_input.setClearButtonEnabled(True)
-        search_layout.addWidget(self.search_input)
+
+        self.new_message_button = QPushButton("+")
+        self.new_message_button.setObjectName("messageSendButton")
+        self.new_message_button.setToolTip("New message")
+
+        search_row_layout.addWidget(self.search_input, 1)
+        search_row_layout.addWidget(self.new_message_button, 0)
+        search_layout.addWidget(search_row)
 
         self.contacts_list = QListWidget()
         self.contacts_list.setObjectName("conversationList")
@@ -80,6 +95,9 @@ class MainWindowRecentContactListWidget(QWidget):
 
     def bind_contact_selected(self, handler) -> None:
         self.contacts_list.currentTextChanged.connect(handler)
+
+    def bind_new_message_clicked(self, handler) -> None:
+        self.new_message_button.clicked.connect(handler)
 
     def set_contacts(self, contact_names: list[str], selected_contact: str = "", unread_counts: dict[str, int] | None = None) -> None:
         self.contacts_list.clear()

@@ -6,9 +6,9 @@ from typing import Callable
 from PySide6.QtCore import QTimer  # pyright: ignore[reportMissingImports]
 
 try:
-    from mock_data.mock_conversation_data import MOCK_CONVERSATION_DATA
+    from mock_data.mock_chat_data import MOCK_CHAT_DATA
 except ImportError:
-    MOCK_CONVERSATION_DATA = {}
+    MOCK_CHAT_DATA = {}
 
 try:
     from mock_data.incoming_message_templates_json import MOCK_INCOMING_MESSAGE_TEMPLATES_BY_CONTACT
@@ -25,7 +25,7 @@ class MessagingAPI:
     def __init__(self) -> None:
         # MARK: currently simulate server-side conversation store.
         # TODO: real messaging APIs.
-        self._conversation_data_by_username: dict[str, dict[str, object]] = deepcopy(MOCK_CONVERSATION_DATA)
+        self._conversation_data_by_username: dict[str, dict[str, object]] = deepcopy(MOCK_CHAT_DATA)
         self._next_contact_index = 0
         self._next_message_index_by_contact: dict[str, int] = {}
         self._new_message_callbacks: list[Callable[[str, dict[str, object]], None]] = []
@@ -92,6 +92,13 @@ class MessagingAPI:
                 unread_count += 1
             unread_counts[username] = unread_count
         return unread_counts
+
+    # TODO: DELETE this method when local chat data database are implemented
+    def create_recent_chat_for_contact_if_not_exists(self, username: str) -> None:
+        normalized = username.strip()
+        if not normalized or normalized in self._conversation_data_by_username:
+            return
+        self._conversation_data_by_username[normalized] = {"name": normalized, "items": []}
 
     # TODO: implement this method when real APIs are implemented
     def request_send_message_to_contact_on_server(self, username: str, message_text: str) -> None:
