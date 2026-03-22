@@ -5,6 +5,7 @@ from sqlalchemy import func
 from config import cfg
 from conftest import (
     FIXED_TIMESTAMP,
+    deterministic_uuid,
     make_one_time_prekey_payload,
     make_prekey_bundle_registration_payload,
     otp_from_uri,
@@ -84,7 +85,7 @@ def test_concurrent_claims_do_not_return_same_opk(client):
 def test_duplicate_one_time_prekeys_are_not_accepted_across_uploads(client):
     register_data, login_data = _register_and_login(client, username="alice")
     token_headers = _auth_headers(login_data["access_token"])
-    duplicate_prekey = make_one_time_prekey_payload(9, prekey_id="opk-duplicate")
+    duplicate_prekey = make_one_time_prekey_payload(9, prekey_id=deterministic_uuid("opk:duplicate"))
 
     register_payload, _identity = make_prekey_bundle_registration_payload(
         1,
@@ -106,7 +107,10 @@ def test_duplicate_one_time_prekeys_are_not_accepted_across_uploads(client):
             "one_time_prekeys": [
                 {
                     "id": duplicate_prekey["id"],
-                    "public_key": make_one_time_prekey_payload(10, prekey_id="opk-fresh")["public_key"],
+                    "public_key": make_one_time_prekey_payload(
+                        10,
+                        prekey_id=deterministic_uuid("opk:fresh"),
+                    )["public_key"],
                 }
             ]
         },
@@ -117,7 +121,7 @@ def test_duplicate_one_time_prekeys_are_not_accepted_across_uploads(client):
         json={
             "one_time_prekeys": [
                 {
-                    "id": "opk-fresh-2",
+                    "id": deterministic_uuid("opk:fresh:2"),
                     "public_key": duplicate_prekey["public_key"],
                 }
             ]
@@ -131,10 +135,11 @@ def test_duplicate_one_time_prekeys_are_not_accepted_across_uploads(client):
 
     with get_session() as session:
         device = session.query(Device).filter_by(user_id=register_data["user_id"], is_active=True).one()
-        duplicate_id_count = session.query(func.count(OneTimePrekey.id)).filter(
-            OneTimePrekey.id == duplicate_prekey["id"],
+        duplicate_id_count = session.query(func.count(OneTimePrekey.prekey_id)).filter(
+            OneTimePrekey.device_id == device.id,
+            OneTimePrekey.prekey_id == duplicate_prekey["id"],
         ).scalar()
-        duplicate_key_count = session.query(func.count(OneTimePrekey.id)).filter(
+        duplicate_key_count = session.query(func.count(OneTimePrekey.prekey_id)).filter(
             OneTimePrekey.device_id == device.id,
             OneTimePrekey.public_key == duplicate_prekey["public_key"],
         ).scalar()

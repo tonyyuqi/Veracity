@@ -14,17 +14,17 @@ from schemas.devices import (
 )
 from services.auth.sessions import AuthenticatedSession
 from services.devices import (
-    claim_prekey_bundle,
-    register_prekey_bundle,
-    replace_signed_prekey,
-    upload_one_time_prekeys,
+    claim_prekey_bundle as claim_prekey_bundle_service,
+    register_prekey_bundle as register_prekey_bundle_service,
+    replace_signed_prekey as replace_signed_prekey_service,
+    upload_one_time_prekeys as upload_one_time_prekeys_service,
 )
 
 router = APIRouter(tags=["devices"])
 
 
 @router.post("/devices/prekey-bundles", response_model=PrekeyBundleRegistrationResponse, status_code=201)
-def create_prekey_bundle(
+def register_prekey_bundle(
     req: PrekeyBundleRegistrationRequest,
     authenticated_session: Annotated[AuthenticatedSession, Depends(require_authenticated_session)],
 ):
@@ -34,17 +34,17 @@ def create_prekey_bundle(
     Content-Type: application/json
 
     {
-      "signing_identity_key": "<base64 32-byte Ed25519 public key>",
-      "diffie_hellman_identity_key": "<base64 32-byte X25519 public key>",
+      "identity_signing_key": "<base64 32-byte Ed25519 public key>",
+      "identity_dh_key": "<base64 32-byte X25519 public key>",
       "signed_prekey": {
-        "id": "<client-generated signed prekey id>",
+        "id": "<client-generated canonical UUID>",
         "public_key": "<base64 32-byte X25519 public key>",
         "expires_at": "<UTC timestamp in YYYY-MM-DDTHH:MM:SSZ format>"
       },
       "bundle_signature": "<base64 64-byte Ed25519 signature>",
       "one_time_prekeys": [
         {
-          "id": "<client-generated one-time prekey id>",
+          "id": "<client-generated canonical UUID>",
           "public_key": "<base64 32-byte X25519 public key>"
         }
       ]
@@ -61,7 +61,7 @@ def create_prekey_bundle(
     422 {"detail": "Invalid bundle signature"}
     422 {"detail": "Signed prekey must expire in the future"}
     """
-    return register_prekey_bundle(
+    return register_prekey_bundle_service(
         user_id=authenticated_session.user_id,
         username=authenticated_session.username,
         req=req,
@@ -69,7 +69,7 @@ def create_prekey_bundle(
 
 
 @router.put("/devices/prekey-bundles/signed-prekey", status_code=204, response_class=Response)
-def update_signed_prekey(
+def replace_signed_prekey(
     req: SignedPreKeyReplacementRequest,
     authenticated_session: Annotated[AuthenticatedSession, Depends(require_authenticated_session)],
 ):
@@ -80,7 +80,7 @@ def update_signed_prekey(
 
     {
       "signed_prekey": {
-        "id": "<client-generated signed prekey id>",
+        "id": "<client-generated canonical UUID>",
         "public_key": "<base64 32-byte X25519 public key>",
         "expires_at": "<UTC timestamp in YYYY-MM-DDTHH:MM:SSZ format>"
       },
@@ -96,7 +96,7 @@ def update_signed_prekey(
     422 {"detail": "Invalid bundle signature"}
     422 {"detail": "Signed prekey must expire in the future"}
     """
-    replace_signed_prekey(
+    replace_signed_prekey_service(
         user_id=authenticated_session.user_id,
         username=authenticated_session.username,
         req=req,
@@ -109,7 +109,7 @@ def update_signed_prekey(
     response_model=OneTimePreKeyUploadResponse,
     status_code=201,
 )
-def create_one_time_prekeys(
+def upload_one_time_prekeys(
     req: OneTimePreKeyUploadRequest,
     authenticated_session: Annotated[AuthenticatedSession, Depends(require_authenticated_session)],
 ):
@@ -121,7 +121,7 @@ def create_one_time_prekeys(
     {
       "one_time_prekeys": [
         {
-          "id": "<client-generated one-time prekey id>",
+          "id": "<client-generated canonical UUID>",
           "public_key": "<base64 32-byte X25519 public key>"
         }
       ]
@@ -137,11 +137,11 @@ def create_one_time_prekeys(
     409 {"detail": "Resource conflict"}
     422 {"detail": [...]} (validation error: missing/invalid fields)
     """
-    return upload_one_time_prekeys(authenticated_session.user_id, req)
+    return upload_one_time_prekeys_service(authenticated_session.user_id, req)
 
 
 @router.post("/users/{username}/prekey-bundle", response_model=PrekeyBundleClaimResponse)
-def create_prekey_bundle_claim(
+def claim_prekey_bundle(
     username: Annotated[str, Path(min_length=3, max_length=20, pattern=USERNAME_PATTERN)],
     _authenticated_session: Annotated[AuthenticatedSession, Depends(require_authenticated_session)],
 ):
@@ -152,16 +152,16 @@ def create_prekey_bundle_claim(
     200
     {
       "device_id": "<device_id>",
-      "signing_identity_key": "<base64 32-byte Ed25519 public key>",
-      "diffie_hellman_identity_key": "<base64 32-byte X25519 public key>",
+      "identity_signing_key": "<base64 32-byte Ed25519 public key>",
+      "identity_dh_key": "<base64 32-byte X25519 public key>",
       "signed_prekey": {
-        "id": "<client-generated signed prekey id>",
+        "id": "<client-generated canonical UUID>",
         "public_key": "<base64 32-byte X25519 public key>",
         "expires_at": "<UTC timestamp in YYYY-MM-DDTHH:MM:SSZ format>"
       },
       "bundle_signature": "<base64 64-byte Ed25519 signature>",
       "one_time_prekey": {
-        "id": "<client-generated one-time prekey id>",
+        "id": "<client-generated canonical UUID>",
         "public_key": "<base64 32-byte X25519 public key>"
       }
     }
@@ -170,4 +170,4 @@ def create_prekey_bundle_claim(
     404 {"detail": "Key bundle not found"}
     422 {"detail": [...]} (validation error: invalid username/path format)
     """
-    return claim_prekey_bundle(username)
+    return claim_prekey_bundle_service(username)

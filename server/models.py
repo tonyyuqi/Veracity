@@ -78,6 +78,10 @@ class Device(Base):
 class SignedPreKey(Base):
     __tablename__ = "signed_prekeys"
     # Equivalent SQL:
+    #   PRIMARY KEY (device_id, prekey_id)
+    # Effect: signed prekey ids are unique per device, not globally.
+    #
+    # Equivalent SQL:
     #   CREATE UNIQUE INDEX uq_signed_prekeys_current_device
     #   ON signed_prekeys(device_id) WHERE is_current = 1;
     # Effect: at most one current signed prekey per device.
@@ -100,8 +104,8 @@ class SignedPreKey(Base):
         ),
     )
 
-    id: Mapped[str] = mapped_column(String(128), primary_key=True)
-    device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), index=True)
+    device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), primary_key=True)
+    prekey_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     public_key: Mapped[str] = mapped_column(String(44))
     bundle_signature: Mapped[str] = mapped_column(String(88))
     expires_at: Mapped[datetime] = mapped_column()
@@ -115,6 +119,10 @@ class SignedPreKey(Base):
 class OneTimePrekey(Base):
     __tablename__ = "onetime_prekeys"
     # Equivalent SQL:
+    #   PRIMARY KEY (device_id, prekey_id)
+    # Effect: one-time prekey ids are unique per device, not globally.
+    #
+    # Equivalent SQL:
     #   CREATE UNIQUE INDEX uq_onetime_prekeys_device_public_key
     #   ON onetime_prekeys(device_id, public_key);
     # Effect: no duplicate one-time prekey public key per device.
@@ -126,8 +134,8 @@ class OneTimePrekey(Base):
         ),
     )
 
-    id: Mapped[str] = mapped_column(String(128), primary_key=True)
-    device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), index=True)
+    device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), primary_key=True)
+    prekey_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     public_key: Mapped[str] = mapped_column(String(44))
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
 

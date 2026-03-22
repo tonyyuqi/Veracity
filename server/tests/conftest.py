@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import sys
 from urllib.parse import parse_qs, urlparse
+import uuid
 
 SERVER_ROOT = Path(__file__).resolve().parents[1]
 if str(SERVER_ROOT) not in sys.path:
@@ -45,7 +46,7 @@ def otp_from_uri(otp_uri: str, at_time: int) -> str:
 
 
 def _raw_bytes(seed: int, length: int = 32) -> bytes:
-    return bytes([seed]) * length
+    return bytes([seed % 256]) * length
 
 
 def _raw_public_key(public_key) -> bytes:
@@ -54,6 +55,10 @@ def _raw_public_key(public_key) -> bytes:
 
 def _b64(data: bytes) -> str:
     return base64.b64encode(data).decode("ascii")
+
+
+def deterministic_uuid(label: str) -> str:
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, label))
 
 
 def seeded_ed25519_private_key(seed: int) -> Ed25519PrivateKey:
@@ -76,7 +81,7 @@ def make_signed_prekey_payload(
 ) -> dict[str, str]:
     expiry = expires_at or DEFAULT_SIGNED_PREKEY_EXPIRES_AT
     return {
-        "id": prekey_id or f"spk-{seed}",
+        "id": prekey_id or deterministic_uuid(f"spk:{seed}"),
         "public_key": seeded_x25519_public_key_b64(seed),
         "expires_at": format_canonical_utc(expiry),
     }
@@ -84,7 +89,7 @@ def make_signed_prekey_payload(
 
 def make_one_time_prekey_payload(seed: int, prekey_id: str | None = None) -> dict[str, str]:
     return {
-        "id": prekey_id or f"opk-{seed}",
+        "id": prekey_id or deterministic_uuid(f"opk:{seed}"),
         "public_key": seeded_x25519_public_key_b64(seed),
     }
 
@@ -92,7 +97,7 @@ def make_one_time_prekey_payload(seed: int, prekey_id: str | None = None) -> dic
 def sign_bundle(
     signing_private_key: Ed25519PrivateKey,
     username: str,
-    diffie_hellman_identity_key: str,
+    identity_dh_key: str,
     signed_prekey: dict[str, str],
 ) -> str:
     expires_at = datetime.strptime(signed_prekey["expires_at"], "%Y-%m-%dT%H:%M:%SZ").replace(
@@ -100,7 +105,7 @@ def sign_bundle(
     )
     message = encode_bundle_sig_msg(
         username=username,
-        ik_pub_dh=diffie_hellman_identity_key,
+        ik_pub_dh=identity_dh_key,
         spk_id=signed_prekey["id"],
         spk_pub=signed_prekey["public_key"],
         spk_exp=expires_at,
@@ -112,8 +117,8 @@ def make_identity_material(seed: int) -> dict[str, object]:
     signing_private_key = seeded_ed25519_private_key(seed)
     return {
         "signing_private_key": signing_private_key,
-        "signing_identity_key": _b64(_raw_public_key(signing_private_key.public_key())),
-        "diffie_hellman_identity_key": seeded_x25519_public_key_b64(seed + 1),
+        "identity_signing_key": _b64(_raw_public_key(signing_private_key.public_key())),
+        "identity_dh_key": seeded_x25519_public_key_b64(seed + 1),
     }
 
 
@@ -126,21 +131,24 @@ def make_prekey_bundle_registration_payload(
     identity = make_identity_material(seed)
     signed_prekey = make_signed_prekey_payload(
         seed + 100,
-        prekey_id=f"spk-{seed}",
+        prekey_id=deterministic_uuid(f"spk:{seed}"),
         expires_at=signed_prekey_expires_at,
     )
     payload = {
-        "signing_identity_key": identity["signing_identity_key"],
-        "diffie_hellman_identity_key": identity["diffie_hellman_identity_key"],
+        "identity_signing_key": identity["identity_signing_key"],
+        "identity_dh_key": identity["identity_dh_key"],
         "signed_prekey": signed_prekey,
         "bundle_signature": sign_bundle(
             signing_private_key=identity["signing_private_key"],
             username=username,
-            diffie_hellman_identity_key=identity["diffie_hellman_identity_key"],
+            identity_dh_key=identity["identity_dh_key"],
             signed_prekey=signed_prekey,
         ),
         "one_time_prekeys": [
-            make_one_time_prekey_payload(seed + 200 + index, prekey_id=f"opk-{seed}-{index}")
+            make_one_time_prekey_payload(
+                seed + 200 + index,
+                prekey_id=deterministic_uuid(f"opk:{seed}:{index}"),
+            )
             for index in range(opk_count)
         ],
     }
@@ -155,7 +163,7 @@ def make_signed_prekey_replacement_payload(
 ) -> dict[str, object]:
     signed_prekey = make_signed_prekey_payload(
         seed + 100,
-        prekey_id=f"spk-{seed}",
+        prekey_id=deterministic_uuid(f"spk:{seed}"),
         expires_at=signed_prekey_expires_at,
     )
     return {
@@ -163,7 +171,7 @@ def make_signed_prekey_replacement_payload(
         "bundle_signature": sign_bundle(
             signing_private_key=identity["signing_private_key"],
             username=username,
-            diffie_hellman_identity_key=identity["diffie_hellman_identity_key"],
+            identity_dh_key=identity["identity_dh_key"],
             signed_prekey=signed_prekey,
         ),
     }
@@ -172,7 +180,10 @@ def make_signed_prekey_replacement_payload(
 def make_one_time_prekey_upload_payload(seed: int, count: int = 2) -> dict[str, list[dict[str, str]]]:
     return {
         "one_time_prekeys": [
-            make_one_time_prekey_payload(seed + index, prekey_id=f"opk-upload-{seed}-{index}")
+            make_one_time_prekey_payload(
+                seed + index,
+                prekey_id=deterministic_uuid(f"opk-upload:{seed}:{index}"),
+            )
             for index in range(count)
         ]
     }

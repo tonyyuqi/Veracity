@@ -79,8 +79,8 @@ def _store_one_time_prekeys(
     session.add_all(
         [
             OneTimePrekey(
-                id=prekey.id,
                 device_id=device_id,
+                prekey_id=prekey.id,
                 public_key=prekey.public_key,
             )
             for prekey in one_time_prekeys
@@ -90,7 +90,7 @@ def _store_one_time_prekeys(
 
 def _make_signed_prekey_payload(signed_prekey: SignedPreKey) -> SignedPreKeyPayload:
     return SignedPreKeyPayload(
-        id=signed_prekey.id,
+        id=signed_prekey.prekey_id,
         public_key=signed_prekey.public_key,
         expires_at=canonicalize_utc_datetime(signed_prekey.expires_at),
     )
@@ -103,9 +103,9 @@ def register_prekey_bundle(
 ) -> PrekeyBundleRegistrationResponse:
     now = _now_utc()
     _verify_bundle_signature(
-        ik_pub_sig=req.signing_identity_key,
+        ik_pub_sig=req.identity_signing_key,
         username=username,
-        ik_pub_dh=req.diffie_hellman_identity_key,
+        ik_pub_dh=req.identity_dh_key,
         signed_prekey=req.signed_prekey,
         sig_b64=req.bundle_signature,
     )
@@ -120,16 +120,16 @@ def register_prekey_bundle(
         device = Device(
             user_id=user_id,
             is_active=True,
-            ik_pub_sig=req.signing_identity_key,
-            ik_pub_dh=req.diffie_hellman_identity_key,
+            ik_pub_sig=req.identity_signing_key,
+            ik_pub_dh=req.identity_dh_key,
         )
         session.add(device)
         session.flush()
 
         session.add(
             SignedPreKey(
-                id=req.signed_prekey.id,
                 device_id=device.id,
+                prekey_id=req.signed_prekey.id,
                 public_key=req.signed_prekey.public_key,
                 bundle_signature=req.bundle_signature,
                 expires_at=req.signed_prekey.expires_at,
@@ -169,8 +169,8 @@ def replace_signed_prekey(
         )
         session.add(
             SignedPreKey(
-                id=req.signed_prekey.id,
                 device_id=device.id,
+                prekey_id=req.signed_prekey.id,
                 public_key=req.signed_prekey.public_key,
                 bundle_signature=req.bundle_signature,
                 expires_at=req.signed_prekey.expires_at,
@@ -199,16 +199,17 @@ def _claim_one_time_prekey(session, device_id: str):
     claim_stmt = (
         delete(OneTimePrekey)
         .where(
-            OneTimePrekey.id
+            OneTimePrekey.device_id == device_id,
+            OneTimePrekey.prekey_id
             == (
-                select(OneTimePrekey.id)
+                select(OneTimePrekey.prekey_id)
                 .where(OneTimePrekey.device_id == device_id)
-                .order_by(OneTimePrekey.created_at.asc(), OneTimePrekey.id.asc())
+                .order_by(OneTimePrekey.created_at.asc(), OneTimePrekey.prekey_id.asc())
                 .limit(1)
                 .scalar_subquery()
-            )
+            ),
         )
-        .returning(OneTimePrekey.id, OneTimePrekey.public_key)
+        .returning(OneTimePrekey.prekey_id, OneTimePrekey.public_key)
     )
     return session.execute(claim_stmt).one_or_none()
 
@@ -238,14 +239,14 @@ def claim_prekey_bundle(username: str) -> PrekeyBundleClaimResponse:
         one_time_prekey = None
         if claimed_one_time_prekey is not None:
             one_time_prekey = OneTimePreKeyPayload(
-                id=claimed_one_time_prekey.id,
+                id=claimed_one_time_prekey.prekey_id,
                 public_key=claimed_one_time_prekey.public_key,
             )
 
         return PrekeyBundleClaimResponse(
             device_id=device.id,
-            signing_identity_key=device.ik_pub_sig,
-            diffie_hellman_identity_key=device.ik_pub_dh,
+            identity_signing_key=device.ik_pub_sig,
+            identity_dh_key=device.ik_pub_dh,
             signed_prekey=_make_signed_prekey_payload(signed_prekey),
             bundle_signature=signed_prekey.bundle_signature,
             one_time_prekey=one_time_prekey,
