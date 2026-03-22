@@ -64,8 +64,11 @@ class Device(Base):
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
     last_seen_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
 
-    # X25519 public keys are stored as padded standard Base64 strings (44 chars).
-    ik_pub: Mapped[str] = mapped_column(String(44))
+    # Ed25519/X25519 public keys are stored as padded standard Base64 strings (44 chars).
+    # ik_pub_sig: Ed25519 signing identity public key.
+    # ik_pub_dh: X25519 Diffie-Hellman identity public key.
+    ik_pub_sig: Mapped[str] = mapped_column(String(44))
+    ik_pub_dh: Mapped[str] = mapped_column(String(44))
 
     user: Mapped["User"] = relationship(back_populates="devices")
     signed_prekeys: Mapped[list["SignedPreKey"]] = relationship(back_populates="device")
@@ -78,6 +81,11 @@ class SignedPreKey(Base):
     #   CREATE UNIQUE INDEX uq_signed_prekeys_current_device
     #   ON signed_prekeys(device_id) WHERE is_current = 1;
     # Effect: at most one current signed prekey per device.
+    #
+    # Equivalent SQL:
+    #   CREATE UNIQUE INDEX uq_signed_prekeys_device_public_key
+    #   ON signed_prekeys(device_id, public_key);
+    # Effect: no duplicate signed prekey public key per device.
     __table_args__ = (
         Index(
             "uq_signed_prekeys_current_device",
@@ -85,12 +93,18 @@ class SignedPreKey(Base):
             unique=True,
             sqlite_where=text("is_current = 1"),
         ),
+        UniqueConstraint(
+            "device_id",
+            "public_key",
+            name="uq_signed_prekeys_device_public_key",
+        ),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True, default=lambda: str(uuid.uuid4()))
+    id: Mapped[str] = mapped_column(String(128), primary_key=True)
     device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), index=True)
     public_key: Mapped[str] = mapped_column(String(44))
-    signature: Mapped[str] = mapped_column(String(88))
+    bundle_signature: Mapped[str] = mapped_column(String(88))
+    expires_at: Mapped[datetime] = mapped_column()
     is_current: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
     replaced_at: Mapped[datetime | None] = mapped_column(default=None)
@@ -100,6 +114,10 @@ class SignedPreKey(Base):
 
 class OneTimePrekey(Base):
     __tablename__ = "onetime_prekeys"
+    # Equivalent SQL:
+    #   CREATE UNIQUE INDEX uq_onetime_prekeys_device_public_key
+    #   ON onetime_prekeys(device_id, public_key);
+    # Effect: no duplicate one-time prekey public key per device.
     __table_args__ = (
         UniqueConstraint(
             "device_id",
@@ -108,7 +126,7 @@ class OneTimePrekey(Base):
         ),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True, default=lambda: str(uuid.uuid4()))
+    id: Mapped[str] = mapped_column(String(128), primary_key=True)
     device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), index=True)
     public_key: Mapped[str] = mapped_column(String(44))
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))

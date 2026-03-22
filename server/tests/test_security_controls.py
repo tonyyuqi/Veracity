@@ -1,10 +1,14 @@
-import base64
 import threading
 
 from sqlalchemy import func
 
 from config import cfg
-from conftest import FIXED_TIMESTAMP, otp_from_uri
+from conftest import (
+    FIXED_TIMESTAMP,
+    make_one_time_prekey_payload,
+    make_prekey_bundle_registration_payload,
+    otp_from_uri,
+)
 from database import get_session
 from models import Device, OneTimePrekey
 from services import devices as devices_service
@@ -39,26 +43,14 @@ def _auth_headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def _b64_bytes(seed: int, length: int) -> str:
-    return base64.b64encode(bytes([seed]) * length).decode()
-
-
-def _device_payload(opk_pubs: list[str]) -> dict[str, object]:
-    return {
-        "ik_pub": _b64_bytes(1, 32),
-        "spk_pub": _b64_bytes(2, 32),
-        "spk_sig": _b64_bytes(3, 64),
-        "opk_pubs": opk_pubs,
-    }
-
-
 def test_concurrent_claims_do_not_return_same_opk(client):
     _, bob_login = _register_and_login(client, username="bob")
     bob_headers = _auth_headers(bob_login["access_token"])
+    payload, _identity = make_prekey_bundle_registration_payload(1, username="bob", opk_count=1)
 
     register_device = client.post(
-        "/devices",
-        json=_device_payload([_b64_bytes(4, 32)]),
+        "/devices/prekey-bundles",
+        json=payload,
         headers=bob_headers,
     )
     assert register_device.status_code == 201
@@ -70,7 +62,7 @@ def test_concurrent_claims_do_not_return_same_opk(client):
     def worker():
         try:
             barrier.wait()
-            results.append(devices_service.claim_key_bundle("bob"))
+            results.append(devices_service.claim_prekey_bundle("bob"))
         except Exception as exc:  # pragma: no cover - this path is asserted below
             errors.append(exc)
 
@@ -84,39 +76,70 @@ def test_concurrent_claims_do_not_return_same_opk(client):
     assert errors == []
     assert len(results) == 2
 
-    opk_ids = [bundle.opk_id for bundle in results]
-    # With exactly one available OPK, concurrent claims should yield one winner and one null.
+    opk_ids = [bundle.one_time_prekey.id if bundle.one_time_prekey is not None else None for bundle in results]
     assert opk_ids.count(None) == 1
     assert len([opk_id for opk_id in opk_ids if opk_id is not None]) == 1
 
 
-def test_duplicate_opk_pub_is_not_accepted_across_uploads(client):
+def test_duplicate_one_time_prekeys_are_not_accepted_across_uploads(client):
     register_data, login_data = _register_and_login(client, username="alice")
     token_headers = _auth_headers(login_data["access_token"])
-    duplicate_opk = _b64_bytes(9, 32)
+    duplicate_prekey = make_one_time_prekey_payload(9, prekey_id="opk-duplicate")
+
+    register_payload, _identity = make_prekey_bundle_registration_payload(
+        1,
+        username="alice",
+        opk_count=1,
+    )
+    register_payload["one_time_prekeys"] = [duplicate_prekey]
 
     register_response = client.post(
-        "/devices",
-        json=_device_payload([duplicate_opk]),
+        "/devices/prekey-bundles",
+        json=register_payload,
         headers=token_headers,
     )
     assert register_response.status_code == 201
 
-    second_upload = client.post(
-        "/devices/onetime-prekeys",
-        json={"opk_pubs": [duplicate_opk]},
+    duplicate_id_upload = client.post(
+        "/devices/prekey-bundles/one-time-prekeys",
+        json={
+            "one_time_prekeys": [
+                {
+                    "id": duplicate_prekey["id"],
+                    "public_key": make_one_time_prekey_payload(10, prekey_id="opk-fresh")["public_key"],
+                }
+            ]
+        },
         headers=token_headers,
     )
-    assert second_upload.status_code == 409
-    assert second_upload.json() == {"detail": "Resource conflict"}
+    duplicate_key_upload = client.post(
+        "/devices/prekey-bundles/one-time-prekeys",
+        json={
+            "one_time_prekeys": [
+                {
+                    "id": "opk-fresh-2",
+                    "public_key": duplicate_prekey["public_key"],
+                }
+            ]
+        },
+        headers=token_headers,
+    )
+    assert duplicate_id_upload.status_code == 409
+    assert duplicate_id_upload.json() == {"detail": "Resource conflict"}
+    assert duplicate_key_upload.status_code == 409
+    assert duplicate_key_upload.json() == {"detail": "Resource conflict"}
 
     with get_session() as session:
         device = session.query(Device).filter_by(user_id=register_data["user_id"], is_active=True).one()
-        duplicate_count = session.query(func.count(OneTimePrekey.id)).filter(
-            OneTimePrekey.device_id == device.id,
-            OneTimePrekey.public_key == duplicate_opk,
+        duplicate_id_count = session.query(func.count(OneTimePrekey.id)).filter(
+            OneTimePrekey.id == duplicate_prekey["id"],
         ).scalar()
-        assert duplicate_count == 1
+        duplicate_key_count = session.query(func.count(OneTimePrekey.id)).filter(
+            OneTimePrekey.device_id == device.id,
+            OneTimePrekey.public_key == duplicate_prekey["public_key"],
+        ).scalar()
+        assert duplicate_id_count == 1
+        assert duplicate_key_count == 1
 
 
 def test_registration_is_rate_limited(client):

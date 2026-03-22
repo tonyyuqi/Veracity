@@ -5,40 +5,48 @@ from fastapi import APIRouter, Depends, Path, Response
 from routes.security import require_authenticated_session
 from schemas.common import USERNAME_PATTERN
 from schemas.devices import (
-    DeviceRegistrationRequest,
-    DeviceRegistrationResponse,
-    KeyBundleResponse,
-    OneTimePrekeyUploadRequest,
-    OneTimePrekeyUploadResponse,
-    SignedPreKeyRotationRequest,
+    OneTimePreKeyUploadRequest,
+    OneTimePreKeyUploadResponse,
+    PrekeyBundleClaimResponse,
+    PrekeyBundleRegistrationRequest,
+    PrekeyBundleRegistrationResponse,
+    SignedPreKeyReplacementRequest,
 )
 from services.auth.sessions import AuthenticatedSession
 from services.devices import (
-    claim_key_bundle,
-    register_device,
-    rotate_signed_prekey,
-    upload_onetime_prekeys,
+    claim_prekey_bundle,
+    register_prekey_bundle,
+    replace_signed_prekey,
+    upload_one_time_prekeys,
 )
 
 router = APIRouter(tags=["devices"])
 
 
-@router.post("/devices", response_model=DeviceRegistrationResponse, status_code=201)
-def create_device(
-    req: DeviceRegistrationRequest,
+@router.post("/devices/prekey-bundles", response_model=PrekeyBundleRegistrationResponse, status_code=201)
+def create_prekey_bundle(
+    req: PrekeyBundleRegistrationRequest,
     authenticated_session: Annotated[AuthenticatedSession, Depends(require_authenticated_session)],
 ):
     """
-    POST /devices HTTP/1.1
+    POST /devices/prekey-bundles HTTP/1.1
     Authorization: Bearer <access_token>
     Content-Type: application/json
 
     {
-      "ik_pub": "<base64 32-byte X25519 identity public key>",
-      "spk_pub": "<base64 32-byte X25519 signed prekey public key>",
-      "spk_sig": "<base64 64-byte signature of spk_pub>",
-      "opk_pubs": [
-        "<base64 32-byte X25519 one-time prekey public key; must be unique>"
+      "signing_identity_key": "<base64 32-byte Ed25519 public key>",
+      "diffie_hellman_identity_key": "<base64 32-byte X25519 public key>",
+      "signed_prekey": {
+        "id": "<client-generated signed prekey id>",
+        "public_key": "<base64 32-byte X25519 public key>",
+        "expires_at": "<UTC timestamp in YYYY-MM-DDTHH:MM:SSZ format>"
+      },
+      "bundle_signature": "<base64 64-byte Ed25519 signature>",
+      "one_time_prekeys": [
+        {
+          "id": "<client-generated one-time prekey id>",
+          "public_key": "<base64 32-byte X25519 public key>"
+        }
       ]
     }
 
@@ -48,90 +56,118 @@ def create_device(
     }
 
     401 {"detail": "Unauthorized"}
+    409 {"detail": "Resource conflict"}
     422 {"detail": [...]} (validation error: missing/invalid fields)
+    422 {"detail": "Invalid bundle signature"}
+    422 {"detail": "Signed prekey must expire in the future"}
     """
-    return register_device(authenticated_session.user_id, req)
+    return register_prekey_bundle(
+        user_id=authenticated_session.user_id,
+        username=authenticated_session.username,
+        req=req,
+    )
 
 
-@router.put("/devices/signed-prekey", status_code=204, response_class=Response)
+@router.put("/devices/prekey-bundles/signed-prekey", status_code=204, response_class=Response)
 def update_signed_prekey(
-    req: SignedPreKeyRotationRequest,
+    req: SignedPreKeyReplacementRequest,
     authenticated_session: Annotated[AuthenticatedSession, Depends(require_authenticated_session)],
 ):
     """
-    PUT /devices/signed-prekey HTTP/1.1
+    PUT /devices/prekey-bundles/signed-prekey HTTP/1.1
     Authorization: Bearer <access_token>
     Content-Type: application/json
 
     {
-      "spk_pub": "<base64 32-byte X25519 signed prekey public key>",
-      "spk_sig": "<base64 64-byte signature of spk_pub>"
+      "signed_prekey": {
+        "id": "<client-generated signed prekey id>",
+        "public_key": "<base64 32-byte X25519 public key>",
+        "expires_at": "<UTC timestamp in YYYY-MM-DDTHH:MM:SSZ format>"
+      },
+      "bundle_signature": "<base64 64-byte Ed25519 signature>"
     }
 
     204
 
     401 {"detail": "Unauthorized"}
     409 {"detail": "Active device required"}
+    409 {"detail": "Resource conflict"}
     422 {"detail": [...]} (validation error: missing/invalid fields)
+    422 {"detail": "Invalid bundle signature"}
+    422 {"detail": "Signed prekey must expire in the future"}
     """
-    rotate_signed_prekey(authenticated_session.user_id, req)
+    replace_signed_prekey(
+        user_id=authenticated_session.user_id,
+        username=authenticated_session.username,
+        req=req,
+    )
     return Response(status_code=204)
 
 
 @router.post(
-    "/devices/onetime-prekeys",
-    response_model=OneTimePrekeyUploadResponse,
+    "/devices/prekey-bundles/one-time-prekeys",
+    response_model=OneTimePreKeyUploadResponse,
     status_code=201,
 )
-def create_onetime_prekeys(
-    req: OneTimePrekeyUploadRequest,
+def create_one_time_prekeys(
+    req: OneTimePreKeyUploadRequest,
     authenticated_session: Annotated[AuthenticatedSession, Depends(require_authenticated_session)],
 ):
     """
-    POST /devices/onetime-prekeys HTTP/1.1
+    POST /devices/prekey-bundles/one-time-prekeys HTTP/1.1
     Authorization: Bearer <access_token>
     Content-Type: application/json
 
     {
-      "opk_pubs": [
-        "<base64 32-byte X25519 one-time prekey public key; each entry must be unique>"
+      "one_time_prekeys": [
+        {
+          "id": "<client-generated one-time prekey id>",
+          "public_key": "<base64 32-byte X25519 public key>"
+        }
       ]
     }
 
     201
     {
-      "uploaded": "<number of prekeys stored>"
+      "uploaded": "<number of one-time prekeys stored>"
     }
 
     401 {"detail": "Unauthorized"}
     409 {"detail": "Active device required"}
+    409 {"detail": "Resource conflict"}
     422 {"detail": [...]} (validation error: missing/invalid fields)
     """
-    return upload_onetime_prekeys(authenticated_session.user_id, req)
+    return upload_one_time_prekeys(authenticated_session.user_id, req)
 
 
-@router.post("/users/{username}/key-bundle", response_model=KeyBundleResponse)
-def create_key_bundle_claim(
+@router.post("/users/{username}/prekey-bundle", response_model=PrekeyBundleClaimResponse)
+def create_prekey_bundle_claim(
     username: Annotated[str, Path(min_length=3, max_length=20, pattern=USERNAME_PATTERN)],
     _authenticated_session: Annotated[AuthenticatedSession, Depends(require_authenticated_session)],
 ):
     """
-    POST /users/<username>/key-bundle HTTP/1.1
+    POST /users/<username>/prekey-bundle HTTP/1.1
     Authorization: Bearer <access_token>
 
     200
     {
       "device_id": "<device_id>",
-      "ik_pub": "<base64 32-byte X25519 identity public key>",
-      "spk_id": "<signed prekey id>",
-      "spk_pub": "<base64 32-byte X25519 signed prekey public key>",
-      "spk_sig": "<base64 64-byte signature of spk_pub>",
-      "opk_id": "<one-time prekey id or null>",
-      "opk_pub": "<base64 32-byte X25519 one-time prekey public key or null>"
+      "signing_identity_key": "<base64 32-byte Ed25519 public key>",
+      "diffie_hellman_identity_key": "<base64 32-byte X25519 public key>",
+      "signed_prekey": {
+        "id": "<client-generated signed prekey id>",
+        "public_key": "<base64 32-byte X25519 public key>",
+        "expires_at": "<UTC timestamp in YYYY-MM-DDTHH:MM:SSZ format>"
+      },
+      "bundle_signature": "<base64 64-byte Ed25519 signature>",
+      "one_time_prekey": {
+        "id": "<client-generated one-time prekey id>",
+        "public_key": "<base64 32-byte X25519 public key>"
+      }
     }
 
     401 {"detail": "Unauthorized"}
     404 {"detail": "Key bundle not found"}
     422 {"detail": [...]} (validation error: invalid username/path format)
     """
-    return claim_key_bundle(username)
+    return claim_prekey_bundle(username)
