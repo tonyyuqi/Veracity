@@ -66,6 +66,33 @@ class MessagingAPI:
     def request_has_contact_from_server(self, username: str) -> bool:
         return username in self._conversation_data_by_username
 
+    def request_contacts_unread_counts_from_server(self, contact_usernames: list[str]) -> dict[str, int]:
+        unread_counts: dict[str, int] = {}
+        for username in contact_usernames:
+            conversation = self._conversation_data_by_username.get(username, {})
+            if not isinstance(conversation, dict):
+                unread_counts[username] = 0
+                continue
+            items = conversation.get("items")
+            if not isinstance(items, list):
+                unread_counts[username] = 0
+                continue
+            unread_count = 0
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                if item.get("type") != "message":
+                    continue
+                if bool(item.get("is_outgoing", False)):
+                    continue
+                is_seen = bool(item.get("is_seen", False))
+                status = str(item.get("status", ""))
+                if is_seen or status == "Read":
+                    continue
+                unread_count += 1
+            unread_counts[username] = unread_count
+        return unread_counts
+
     # TODO: implement this method when real APIs are implemented
     def request_send_message_to_contact_on_server(self, username: str, message_text: str) -> None:
         conversation = self._conversation_data_by_username.get(username)

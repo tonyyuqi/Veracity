@@ -87,7 +87,11 @@ class MessagingController:
         if filter_text is not None:
             self._active_search_filter_text = filter_text
         recent_contacts_usernames = self.messaging_service.get_recent_contact_usernames(self._active_search_filter_text)
-        self.main_window.set_recent_chat_list_contacts(recent_contacts_usernames, self._selected_contact_username)
+        self.main_window.set_recent_chat_list_contacts(
+            recent_contacts_usernames,
+            self._selected_contact_username,
+            self.messaging_service.get_contacts_unread_counts(recent_contacts_usernames),
+        )
 
     def handle_search_changed(self, filter_text: str) -> None:
         self._refresh_recent_contact_list(filter_text)

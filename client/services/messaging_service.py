@@ -17,6 +17,11 @@ class MessagingService:
     def get_recent_contact_usernames(self, filter_text: str = "") -> list[str]:
         return self._protocol.get_contact_usernames(filter_text)
 
+    def get_contacts_unread_counts(self, contact_usernames: list[str]) -> dict[str, int]:
+        if not contact_usernames:
+            return {}
+        return self._protocol.get_contacts_unread_counts(contact_usernames)
+
     def has_recent_chat(self, username: str) -> bool:
         return self._protocol.has_contact(username)
 

@@ -137,8 +137,8 @@ class MainWindow(QWidget):
         self.contacts_and_friend_requests_view = contact_and_friend_request_detail_view
         self.contact_and_friend_request_detail_layout.addWidget(contact_and_friend_request_detail_view)
 
-    def set_recent_chat_list_contacts(self, contact_names: list[str], selected_contact: str = "") -> None:
-        self.recent_contact_list_widget.set_contacts(contact_names, selected_contact)
+    def set_recent_chat_list_contacts(self, contact_usernames: list[str], selected_contact: str = "", contact_unread_counts: dict[str, int] | None = None) -> None:
+        self.recent_contact_list_widget.set_contacts(contact_usernames, selected_contact, contact_unread_counts)
  
     def set_contact_and_friend_request_list(self, friend_request_texts: list[str], contact_usernames: list[str]) -> None:
         self.contact_and_friend_request_list_widget.set_friend_requests_and_contacts(friend_request_texts, contact_usernames)
