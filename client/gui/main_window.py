@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QWidget,
 )
 
-from gui.main_window_components.chat_list import MainWindowChatListWidget
+from gui.main_window_components.recent_contact_list import MainWindowRecentContactListWidget
 from gui.main_window_components.contact_and_friend_request_list import (
     ContactAndFriendRequestListItemType,
     MainWindowContactAndFriendRequestListWidget,
@@ -74,8 +74,8 @@ class MainWindow(QWidget):
         parent_splitter.addWidget(self.detail_stack)
 
     def _build_messages_section_panes(self) -> None:
-        self.chat_list_widget = MainWindowChatListWidget()
-        self._set_list_widget(self.MESSAGES_SECTION, self.chat_list_widget)
+        self.recent_contact_list_widget = MainWindowRecentContactListWidget()
+        self._set_list_widget(self.MESSAGES_SECTION, self.recent_contact_list_widget)
         self._set_detail_widget(self.MESSAGES_SECTION, self._build_chat_view_and_message_composer_container())
 
     def _build_contacts_and_friend_requests_section_panes(self) -> None:
@@ -137,8 +137,8 @@ class MainWindow(QWidget):
         self.contacts_and_friend_requests_view = contact_and_friend_request_detail_view
         self.contact_and_friend_request_detail_layout.addWidget(contact_and_friend_request_detail_view)
 
-    def set_chat_list_recent_contacts(self, contact_names: list[str], selected_contact: str = "") -> None:
-        self.chat_list_widget.set_contacts(contact_names, selected_contact)
+    def set_recent_chat_list_contacts(self, contact_names: list[str], selected_contact: str = "") -> None:
+        self.recent_contact_list_widget.set_contacts(contact_names, selected_contact)
  
     def set_contact_and_friend_request_list(self, friend_request_texts: list[str], contact_usernames: list[str]) -> None:
         self.contact_and_friend_request_list_widget.set_friend_requests_and_contacts(friend_request_texts, contact_usernames)
@@ -149,11 +149,11 @@ class MainWindow(QWidget):
     def clear_message_input(self) -> None:
         self.message_composer.clear_message_text()
 
-    def bind_chat_list_search_changed(self, handler) -> None:
-        self.chat_list_widget.bind_search_changed(handler)
+    def bind_recent_contact_list_search_changed(self, handler) -> None:
+        self.recent_contact_list_widget.bind_search_changed(handler)
 
-    def bind_chat_list_contact_selected(self, handler) -> None:
-        self.chat_list_widget.bind_contact_selected(handler)
+    def bind_recent_contact_list_contact_selected(self, handler) -> None:
+        self.recent_contact_list_widget.bind_contact_selected(handler)
 
     def bind_contact_or_friend_request_selected(self, handler: Callable[[ContactAndFriendRequestListItemType, str], None]) -> None:
         self.contact_and_friend_request_list_widget.bind_item_selected(handler)

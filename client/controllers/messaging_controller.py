@@ -20,20 +20,20 @@ class MessagingController:
         self.messaging_service.subscribe_to_incoming_messages(self._refresh_ui_for_incoming_message)
         self.messaging_service.subscribe_to_message_status_updates(self._handle_message_status_update)
         self.messaging_service.subscribe_to_message_destruct_timer_updates(self._handle_message_destruct_timer_update)
-        self.main_window.bind_chat_list_search_changed(self.handle_search_changed)
-        self.main_window.bind_chat_list_contact_selected(self.handle_contact_selected)
+        self.main_window.bind_recent_contact_list_search_changed(self.handle_search_changed)
+        self.main_window.bind_recent_contact_list_contact_selected(self.handle_contact_selected)
         self.chat_view = MainWindowChatView()
         self.chat_view.bind_self_destruct_timer_changed(self.handle_self_destruct_timer_changed)
         self.main_window.set_chat_view(self.chat_view)
         self.main_window.bind_send_message(self.handle_send_message)
-        self._refresh_recent_contacts_list()
+        self._refresh_recent_contact_list()
         self._load_selected_contact_chat()
         self.messaging_service.start_receiving_incoming_messages()
 
     def _refresh_ui_for_incoming_message(self, _username: str, _message: AnyMessage) -> None:
         if self.main_window is None:
             return
-        self._refresh_recent_contacts_list()
+        self._refresh_recent_contact_list()
         self._load_selected_contact_chat()
 
     def _handle_message_status_update(self, message_id: str, status: str) -> None:
@@ -81,16 +81,16 @@ class MessagingController:
         self.chat_view.add_bottom_spacing()
         self.chat_view.scroll_to_bottom()
 
-    def _refresh_recent_contacts_list(self, filter_text: str | None = None) -> None:
+    def _refresh_recent_contact_list(self, filter_text: str | None = None) -> None:
         if self.main_window is None:
             return
         if filter_text is not None:
             self._active_search_filter_text = filter_text
         recent_contacts_usernames = self.messaging_service.get_recent_contact_usernames(self._active_search_filter_text)
-        self.main_window.set_chat_list_recent_contacts(recent_contacts_usernames, self._selected_contact_username)
+        self.main_window.set_recent_chat_list_contacts(recent_contacts_usernames, self._selected_contact_username)
 
     def handle_search_changed(self, filter_text: str) -> None:
-        self._refresh_recent_contacts_list(filter_text)
+        self._refresh_recent_contact_list(filter_text)
 
     def handle_contact_selected(self, selected_username: str) -> None:
         if not selected_username or not self.messaging_service.has_recent_chat(selected_username):

@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
 )
 
 
-class MainWindowChatListWidget(QWidget):
+class MainWindowRecentContactListWidget(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._build_ui()
