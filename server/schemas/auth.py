@@ -7,7 +7,7 @@ from datetime import datetime
 from config import cfg
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
-from schemas.common import USERNAME_PATTERN
+from schemas.common import USERNAME_PATTERN, require_base64_length, require_canonical_uuid
 
 
 class RegisterRequest(BaseModel):
@@ -83,9 +83,29 @@ class LoginResponse(BaseModel):
     expires_at: datetime
     user_id: str
     username: str
+    session_id: str
+    device_id: str | None = None
 
 
 class SessionResponse(BaseModel):
     user_id: str
     username: str
     session_id: str
+    device_id: str | None = None
+
+
+class SessionDeviceBindRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    device_id: str = Field(min_length=36, max_length=36)
+    bind_signature: str
+
+    @field_validator("device_id")
+    @classmethod
+    def device_id_is_canonical_uuid(cls, value: str) -> str:
+        return require_canonical_uuid(value)
+
+    @field_validator("bind_signature")
+    @classmethod
+    def bind_signature_is_64_bytes_base64(cls, value: str) -> str:
+        return require_base64_length(value, 64)

@@ -113,6 +113,7 @@ def test_check_session_token_rejects_expired_and_revoked_sessions(test_db):
     authenticated = check_session_token(valid_token)
     assert authenticated.user_id == user_id
     assert authenticated.username == "alice"
+    assert authenticated.device_id is None
 
     with get_session() as session:
         valid_session = session.query(Session).filter_by(token_hash=hash_token(valid_token)).one()

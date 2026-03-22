@@ -120,6 +120,10 @@ def test_register_prekey_bundle_creates_active_device_and_initial_keys(client):
             item["public_key"] for item in payload["one_time_prekeys"]
         }
 
+    session_response = client.get("/auth/session", headers=_auth_headers(login_data["access_token"]))
+    assert session_response.status_code == 200
+    assert session_response.json()["device_id"] == device_id
+
 
 def test_register_prekey_bundle_rejects_invalid_bundle_signature(client):
     _, login_data = _register_and_login(client)
@@ -276,6 +280,7 @@ def test_register_prekey_bundle_rolls_back_on_failure(test_db, client, monkeypat
         devices_service.register_prekey_bundle(
             user_id=register_data["user_id"],
             username="alice",
+            session_id="missing-session",
             req=PrekeyBundleRegistrationRequest(**payload),
         )
 
@@ -304,7 +309,7 @@ def test_replace_signed_prekey_retires_current_and_cleans_expired_entries(
         identity=identity,
         signed_prekey_expires_at=signed_prekey_expires_at,
     )
-    now = datetime(2030, 1, 1, tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(minutes=5)
 
     monkeypatch.setattr(devices_service, "_now_utc", lambda: now)
 
@@ -386,7 +391,7 @@ def test_replace_signed_prekey_requires_active_device(client):
     )
 
     assert response.status_code == 409
-    assert response.json() == {"detail": "Active device required"}
+    assert response.json() == {"detail": "Active device session required"}
 
 
 def test_replace_signed_prekey_rejects_invalid_bundle_signature(client):
@@ -535,7 +540,30 @@ def test_upload_one_time_prekeys_requires_active_device(client):
     )
 
     assert response.status_code == 409
-    assert response.json() == {"detail": "Active device required"}
+    assert response.json() == {"detail": "Active device session required"}
+
+
+def test_register_prekey_bundle_revokes_other_user_sessions(client):
+    register_data, first_login = _register_and_login(client)
+    valid_otp = otp_from_uri(register_data["otp_uri"], at_time=FIXED_TIMESTAMP)
+    second_login = _login(client, "alice", "Password1!", valid_otp)
+    assert second_login.status_code == 200
+    second_login_data = second_login.json()
+
+    payload, _identity = make_prekey_bundle_registration_payload(1, username="alice")
+    response = client.post(
+        "/devices/prekey-bundles",
+        json=payload,
+        headers=_auth_headers(second_login_data["access_token"]),
+    )
+
+    assert response.status_code == 201
+
+    revoked = client.get("/auth/session", headers=_auth_headers(first_login["access_token"]))
+    active = client.get("/auth/session", headers=_auth_headers(second_login_data["access_token"]))
+    assert revoked.status_code == 401
+    assert active.status_code == 200
+    assert active.json()["device_id"] == response.json()["device_id"]
 
 
 def test_claim_prekey_bundle_returns_bundle_and_consumes_oldest_opk(client):
@@ -543,9 +571,12 @@ def test_claim_prekey_bundle_returns_bundle_and_consumes_oldest_opk(client):
     bob_register, bob_login = _register_and_login(client, username="bob")
     bob_headers = _auth_headers(bob_login["access_token"])
     alice_headers = _auth_headers(alice_login["access_token"])
+    alice_payload, _alice_identity = make_prekey_bundle_registration_payload(100, username="alice", opk_count=1)
     bob_payload, _identity = make_prekey_bundle_registration_payload(1, username="bob", opk_count=2)
 
+    alice_register_response = client.post("/devices/prekey-bundles", json=alice_payload, headers=alice_headers)
     register_response = client.post("/devices/prekey-bundles", json=bob_payload, headers=bob_headers)
+    assert alice_register_response.status_code == 201
     assert register_response.status_code == 201
 
     with get_session() as session:
@@ -598,6 +629,10 @@ def test_claim_prekey_bundle_returns_bundle_and_consumes_oldest_opk(client):
 def test_claim_prekey_bundle_returns_404_when_bundle_is_unavailable(client):
     _, alice_login = _register_and_login(client, username="alice")
     alice_headers = _auth_headers(alice_login["access_token"])
+    alice_payload, _alice_identity = make_prekey_bundle_registration_payload(100, username="alice", opk_count=1)
+
+    alice_register = client.post("/devices/prekey-bundles", json=alice_payload, headers=alice_headers)
+    assert alice_register.status_code == 201
 
     missing_user = client.post("/users/missing/prekey-bundle", headers=alice_headers)
     assert missing_user.status_code == 404
@@ -634,20 +669,40 @@ def test_claim_prekey_bundle_returns_404_for_expired_current_signed_prekey(clien
     _, bob_login = _register_and_login(client, username="bob")
     bob_headers = _auth_headers(bob_login["access_token"])
     alice_headers = _auth_headers(alice_login["access_token"])
+    alice_payload, _alice_identity = make_prekey_bundle_registration_payload(100, username="alice", opk_count=1)
     payload, _identity = make_prekey_bundle_registration_payload(
         1,
         username="bob",
         signed_prekey_expires_at=datetime(2030, 1, 1, tzinfo=timezone.utc),
     )
 
+    alice_register_response = client.post("/devices/prekey-bundles", json=alice_payload, headers=alice_headers)
     register_response = client.post("/devices/prekey-bundles", json=payload, headers=bob_headers)
+    assert alice_register_response.status_code == 201
     assert register_response.status_code == 201
 
     with get_session() as session:
-        device = session.query(Device).filter_by(is_active=True).one()
+        device = session.query(Device).filter_by(
+            is_active=True,
+            ik_pub_sig=payload["identity_signing_key"],
+        ).one()
         signed_prekey = session.query(SignedPreKey).filter_by(device_id=device.id, is_current=True).one()
         signed_prekey.expires_at = datetime(2020, 1, 1, tzinfo=timezone.utc)
 
     claim = client.post("/users/bob/prekey-bundle", headers=alice_headers)
     assert claim.status_code == 404
     assert claim.json() == {"detail": "Key bundle not found"}
+
+
+def test_claim_prekey_bundle_requires_active_device_session(client):
+    _, alice_login = _register_and_login(client, username="alice")
+    _, bob_login = _register_and_login(client, username="bob")
+    bob_headers = _auth_headers(bob_login["access_token"])
+    bob_payload, _identity = make_prekey_bundle_registration_payload(1, username="bob", opk_count=1)
+
+    register_response = client.post("/devices/prekey-bundles", json=bob_payload, headers=bob_headers)
+    assert register_response.status_code == 201
+
+    claim = client.post("/users/bob/prekey-bundle", headers=_auth_headers(alice_login["access_token"]))
+    assert claim.status_code == 409
+    assert claim.json() == {"detail": "Active device session required"}

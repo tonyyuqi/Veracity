@@ -16,12 +16,13 @@ from schemas.devices import (
     SignedPreKeyPayload,
     SignedPreKeyReplacementRequest,
 )
+from services.auth.sessions import bind_session_record_to_device
 
 SIGNED_PREKEY_RETENTION = timedelta(days=7)
 
 
-def _active_device_required() -> HTTPException:
-    return HTTPException(status_code=409, detail="Active device required")
+def _unauthorized() -> HTTPException:
+    return HTTPException(status_code=401, detail="Unauthorized")
 
 
 def _prekey_bundle_not_found() -> HTTPException:
@@ -40,10 +41,10 @@ def _now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _require_active_device(session, user_id: str) -> Device:
-    device = session.query(Device).filter_by(user_id=user_id, is_active=True).one_or_none()
+def _require_active_device(session, user_id: str, device_id: str) -> Device:
+    device = session.query(Device).filter_by(id=device_id, user_id=user_id, is_active=True).one_or_none()
     if device is None:
-        raise _active_device_required()
+        raise _unauthorized()
     return device
 
 
@@ -99,6 +100,7 @@ def _make_signed_prekey_payload(signed_prekey: SignedPreKey) -> SignedPreKeyPayl
 def register_prekey_bundle(
     user_id: str,
     username: str,
+    session_id: str,
     req: PrekeyBundleRegistrationRequest,
 ) -> PrekeyBundleRegistrationResponse:
     now = _now_utc()
@@ -137,12 +139,14 @@ def register_prekey_bundle(
             )
         )
         _store_one_time_prekeys(session, device.id, req.one_time_prekeys)
+        bind_session_record_to_device(session, user_id, session_id, device.id, now)
 
         return PrekeyBundleRegistrationResponse(device_id=device.id)
 
 
 def replace_signed_prekey(
     user_id: str,
+    device_id: str,
     username: str,
     req: SignedPreKeyReplacementRequest,
 ) -> None:
@@ -151,7 +155,7 @@ def replace_signed_prekey(
     _require_future_signed_prekey(req.signed_prekey, now)
 
     with get_session() as session:
-        device = _require_active_device(session, user_id)
+        device = _require_active_device(session, user_id, device_id)
         _verify_bundle_signature(
             ik_pub_sig=device.ik_pub_sig,
             username=username,
@@ -187,10 +191,11 @@ def replace_signed_prekey(
 
 def upload_one_time_prekeys(
     user_id: str,
+    device_id: str,
     req: OneTimePreKeyUploadRequest,
 ) -> OneTimePreKeyUploadResponse:
     with get_session() as session:
-        device = _require_active_device(session, user_id)
+        device = _require_active_device(session, user_id, device_id)
         _store_one_time_prekeys(session, device.id, req.one_time_prekeys)
         return OneTimePreKeyUploadResponse(uploaded=len(req.one_time_prekeys))
 

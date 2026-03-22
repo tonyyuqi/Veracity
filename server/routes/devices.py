@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Response
 
-from routes.security import require_authenticated_session
+from routes.security import require_authenticated_device_session, require_authenticated_session
 from schemas.common import USERNAME_PATTERN
 from schemas.devices import (
     OneTimePreKeyUploadRequest,
@@ -12,7 +12,7 @@ from schemas.devices import (
     PrekeyBundleRegistrationResponse,
     SignedPreKeyReplacementRequest,
 )
-from services.auth.sessions import AuthenticatedSession
+from services.auth.sessions import AuthenticatedDeviceSession, AuthenticatedSession
 from services.devices import (
     claim_prekey_bundle as claim_prekey_bundle_service,
     register_prekey_bundle as register_prekey_bundle_service,
@@ -64,6 +64,7 @@ def register_prekey_bundle(
     return register_prekey_bundle_service(
         user_id=authenticated_session.user_id,
         username=authenticated_session.username,
+        session_id=authenticated_session.session_id,
         req=req,
     )
 
@@ -71,7 +72,7 @@ def register_prekey_bundle(
 @router.put("/devices/prekey-bundles/signed-prekey", status_code=204, response_class=Response)
 def replace_signed_prekey(
     req: SignedPreKeyReplacementRequest,
-    authenticated_session: Annotated[AuthenticatedSession, Depends(require_authenticated_session)],
+    authenticated_session: Annotated[AuthenticatedDeviceSession, Depends(require_authenticated_device_session)],
 ):
     """
     PUT /devices/prekey-bundles/signed-prekey HTTP/1.1
@@ -90,7 +91,7 @@ def replace_signed_prekey(
     204
 
     401 {"detail": "Unauthorized"}
-    409 {"detail": "Active device required"}
+    409 {"detail": "Active device session required"}
     409 {"detail": "Resource conflict"}
     422 {"detail": [...]} (validation error: missing/invalid fields)
     422 {"detail": "Invalid bundle signature"}
@@ -98,6 +99,7 @@ def replace_signed_prekey(
     """
     replace_signed_prekey_service(
         user_id=authenticated_session.user_id,
+        device_id=authenticated_session.device_id,
         username=authenticated_session.username,
         req=req,
     )
@@ -111,7 +113,7 @@ def replace_signed_prekey(
 )
 def upload_one_time_prekeys(
     req: OneTimePreKeyUploadRequest,
-    authenticated_session: Annotated[AuthenticatedSession, Depends(require_authenticated_session)],
+    authenticated_session: Annotated[AuthenticatedDeviceSession, Depends(require_authenticated_device_session)],
 ):
     """
     POST /devices/prekey-bundles/one-time-prekeys HTTP/1.1
@@ -133,17 +135,21 @@ def upload_one_time_prekeys(
     }
 
     401 {"detail": "Unauthorized"}
-    409 {"detail": "Active device required"}
+    409 {"detail": "Active device session required"}
     409 {"detail": "Resource conflict"}
     422 {"detail": [...]} (validation error: missing/invalid fields)
     """
-    return upload_one_time_prekeys_service(authenticated_session.user_id, req)
+    return upload_one_time_prekeys_service(
+        authenticated_session.user_id,
+        authenticated_session.device_id,
+        req,
+    )
 
 
 @router.post("/users/{username}/prekey-bundle", response_model=PrekeyBundleClaimResponse)
 def claim_prekey_bundle(
     username: Annotated[str, Path(min_length=3, max_length=20, pattern=USERNAME_PATTERN)],
-    _authenticated_session: Annotated[AuthenticatedSession, Depends(require_authenticated_session)],
+    _authenticated_session: Annotated[AuthenticatedDeviceSession, Depends(require_authenticated_device_session)],
 ):
     """
     POST /users/<username>/prekey-bundle HTTP/1.1
@@ -167,6 +173,7 @@ def claim_prekey_bundle(
     }
 
     401 {"detail": "Unauthorized"}
+    409 {"detail": "Active device session required"}
     404 {"detail": "Key bundle not found"}
     422 {"detail": [...]} (validation error: invalid username/path format)
     """

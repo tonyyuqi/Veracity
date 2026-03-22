@@ -8,10 +8,11 @@ from schemas.auth import (
     LoginResponse,
     RegisterRequest,
     RegisterResponse,
+    SessionDeviceBindRequest,
     SessionResponse,
 )
 from services.auth import login_user, register_user
-from services.auth.sessions import AuthenticatedSession, revoke_session_token
+from services.auth.sessions import AuthenticatedSession, bind_session_to_device, revoke_session_token
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -59,7 +60,9 @@ def login(req: LoginRequest, request: Request):
       "token_type": "bearer",
       "expires_at": "<ISO 8601 UTC timestamp>",
       "user_id": "<user_id>",
-      "username": "<username>"
+      "username": "<username>",
+      "session_id": "<session_id>",
+      "device_id": null
     }
 
     401 {"detail": "Invalid credentials"}
@@ -82,7 +85,8 @@ def read_session(
     {
       "user_id": "<user_id>",
       "username": "<username>",
-      "session_id": "<session_id>"
+      "session_id": "<session_id>",
+      "device_id": "<device_id|null>"
     }
 
     401 {"detail": "Unauthorized"}
@@ -91,6 +95,48 @@ def read_session(
         user_id=authenticated_session.user_id,
         username=authenticated_session.username,
         session_id=authenticated_session.session_id,
+        device_id=authenticated_session.device_id,
+    )
+
+
+@router.put("/session/device", response_model=SessionResponse)
+def bind_session_device(
+    req: SessionDeviceBindRequest,
+    authenticated_session: Annotated[AuthenticatedSession, Depends(require_authenticated_session)],
+):
+    """
+    PUT /auth/session/device HTTP/1.1
+    Authorization: Bearer <access_token>
+    Content-Type: application/json
+
+    {
+      "device_id": "<active device_id>",
+      "bind_signature": "<base64 64-byte Ed25519 signature>"
+    }
+
+    200
+    {
+      "user_id": "<user_id>",
+      "username": "<username>",
+      "session_id": "<session_id>",
+      "device_id": "<device_id>"
+    }
+
+    401 {"detail": "Unauthorized"}
+    404 {"detail": "Active device not found"}
+    409 {"detail": "Active device session already established"}
+    422 {"detail": "Invalid device bind signature"}
+    """
+    bound_session = bind_session_to_device(
+        authenticated_session,
+        req.device_id,
+        req.bind_signature,
+    )
+    return SessionResponse(
+        user_id=bound_session.user_id,
+        username=bound_session.username,
+        session_id=bound_session.session_id,
+        device_id=bound_session.device_id,
     )
 
 

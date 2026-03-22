@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
 
 import database
-from bundle import encode_bundle_sig_msg, format_canonical_utc
+from bundle import encode_bundle_sig_msg, encode_session_bind_sig_msg, format_canonical_utc
 from config import cfg
 from main import app
 from services.auth import credentials
@@ -109,6 +109,20 @@ def sign_bundle(
         spk_id=signed_prekey["id"],
         spk_pub=signed_prekey["public_key"],
         spk_exp=expires_at,
+    )
+    return _b64(signing_private_key.sign(message))
+
+
+def sign_session_bind(
+    signing_private_key: Ed25519PrivateKey,
+    session_id: str,
+    username: str,
+    device_id: str,
+) -> str:
+    message = encode_session_bind_sig_msg(
+        session_id=session_id,
+        username=username,
+        device_id=device_id,
     )
     return _b64(signing_private_key.sign(message))
 

@@ -105,11 +105,13 @@ def login_user(req: LoginRequest, client_ip: str | None) -> LoginResponse:
         raise _invalid_credentials()
 
     login_rate_limiter.clear(key)
-    token, expires_at = create_session(user_id)
+    token, expires_at, session_id = create_session(user_id)
     return LoginResponse(
         access_token=token,
         token_type="bearer",
         expires_at=expires_at,
         user_id=user_id,
         username=username,
+        session_id=session_id,
+        device_id=None,
     )

@@ -2,42 +2,15 @@
 Pydantic schemas for device prekey bundle APIs.
 """
 
-import base64
-import binascii
 from datetime import datetime
-import uuid
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 from bundle import canonicalize_utc_datetime, format_canonical_utc
+from schemas.common import require_base64_length, require_canonical_uuid
 
 PREKEY_ID_LEN = 36
 MAX_ONE_TIME_PREKEYS = 100
-
-
-def _require_base64_length(value: str, expected_len: int) -> str:
-    try:
-        decoded = base64.b64decode(value, validate=True)
-    except (ValueError, binascii.Error) as exc:
-        raise ValueError("must be valid base64") from exc
-
-    if len(decoded) != expected_len:
-        raise ValueError(f"must decode to {expected_len} bytes")
-
-    return value
-
-
-def _require_canonical_uuid(value: str) -> str:
-    try:
-        parsed = uuid.UUID(value)
-    except ValueError as exc:
-        raise ValueError("must be a valid UUID") from exc
-
-    if str(parsed) != value:
-        raise ValueError("must be a canonical UUID")
-
-    return value
-
 
 class SignedPreKeyPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -49,12 +22,12 @@ class SignedPreKeyPayload(BaseModel):
     @field_validator("id")
     @classmethod
     def id_is_canonical_uuid(cls, value: str) -> str:
-        return _require_canonical_uuid(value)
+        return require_canonical_uuid(value)
 
     @field_validator("public_key")
     @classmethod
     def public_key_is_x25519_base64(cls, value: str) -> str:
-        return _require_base64_length(value, 32)
+        return require_base64_length(value, 32)
 
     @field_validator("expires_at")
     @classmethod
@@ -75,12 +48,12 @@ class OneTimePreKeyPayload(BaseModel):
     @field_validator("id")
     @classmethod
     def id_is_canonical_uuid(cls, value: str) -> str:
-        return _require_canonical_uuid(value)
+        return require_canonical_uuid(value)
 
     @field_validator("public_key")
     @classmethod
     def public_key_is_x25519_base64(cls, value: str) -> str:
-        return _require_base64_length(value, 32)
+        return require_base64_length(value, 32)
 
 
 def _require_distinct_prekeys(values: list[OneTimePreKeyPayload]) -> list[OneTimePreKeyPayload]:
@@ -110,12 +83,12 @@ class PrekeyBundleRegistrationRequest(BaseModel):
     @field_validator("identity_signing_key", "identity_dh_key")
     @classmethod
     def identity_key_is_base64_32_bytes(cls, value: str) -> str:
-        return _require_base64_length(value, 32)
+        return require_base64_length(value, 32)
 
     @field_validator("bundle_signature")
     @classmethod
     def bundle_signature_is_64_bytes_base64(cls, value: str) -> str:
-        return _require_base64_length(value, 64)
+        return require_base64_length(value, 64)
 
     @field_validator("one_time_prekeys")
     @classmethod
@@ -136,7 +109,7 @@ class SignedPreKeyReplacementRequest(BaseModel):
     @field_validator("bundle_signature")
     @classmethod
     def bundle_signature_is_64_bytes_base64(cls, value: str) -> str:
-        return _require_base64_length(value, 64)
+        return require_base64_length(value, 64)
 
 
 class OneTimePreKeyUploadRequest(BaseModel):
@@ -158,6 +131,7 @@ class OneTimePreKeyUploadResponse(BaseModel):
 
 
 class PrekeyBundleClaimResponse(BaseModel):
+    username: str
     device_id: str
     identity_signing_key: str
     identity_dh_key: str
@@ -168,9 +142,9 @@ class PrekeyBundleClaimResponse(BaseModel):
     @field_validator("identity_signing_key", "identity_dh_key")
     @classmethod
     def identity_key_is_base64_32_bytes(cls, value: str) -> str:
-        return _require_base64_length(value, 32)
+        return require_base64_length(value, 32)
 
     @field_validator("bundle_signature")
     @classmethod
     def bundle_signature_is_64_bytes_base64(cls, value: str) -> str:
-        return _require_base64_length(value, 64)
+        return require_base64_length(value, 64)
