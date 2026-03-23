@@ -1,5 +1,7 @@
+from collections.abc import Callable
+
 from PySide6.QtCore import Qt  # pyright: ignore[reportMissingImports]
-from PySide6.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget  # pyright: ignore[reportMissingImports]
+from PySide6.QtWidgets import QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget  # pyright: ignore[reportMissingImports]
 
 
 class MainWindowContactDetailWidget(QWidget):
@@ -7,6 +9,7 @@ class MainWindowContactDetailWidget(QWidget):
         super().__init__(parent)
         self.setObjectName("contactDetailPanel")
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self._message_clicked_handler: Callable[[str], None] | None = None
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -21,5 +24,24 @@ class MainWindowContactDetailWidget(QWidget):
         self._username_label.setAlignment(Qt.AlignmentFlag.AlignLeft)
         layout.addWidget(self._username_label)
 
+        self._send_messages_button = QPushButton("Send Messages")
+        self._send_messages_button.setObjectName("primaryButton")
+        self._send_messages_button.setFixedWidth(150)
+        self._send_messages_button.setEnabled(False)
+        self._send_messages_button.clicked.connect(self._handle_send_message_button_clicked)
+        layout.addWidget(self._send_messages_button, 0, Qt.AlignmentFlag.AlignLeft)
+
     def set_contact(self, username: str) -> None:
         self._username_label.setText(username)
+        self._send_messages_button.setEnabled(bool(username))
+
+    def bind_send_messages_clicked(self, handler: Callable[[str], None]) -> None:
+        self._message_clicked_handler = handler
+
+    def _handle_send_message_button_clicked(self) -> None:
+        if self._message_clicked_handler is None:
+            return
+        username = self._username_label.text().strip()
+        if not username:
+            return
+        self._message_clicked_handler(username)

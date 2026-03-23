@@ -16,5 +16,6 @@ class MainWindowController:
 
     def bind(self, main_window: MainWindow) -> None:
         self.main_window = main_window
+        self.contacts_controller.set_open_chat_for_contact_handler(self.messaging_controller.open_chat_with_contact)
         self.contacts_controller.bind(main_window)
         self.messaging_controller.bind(main_window)

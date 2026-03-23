@@ -109,8 +109,13 @@ class MessagingController:
         new_contact_username = self.main_window.prompt_new_message_contact_username()
         if not new_contact_username:
             return
-        self.messaging_service.create_recent_chat_for_contact_if_not_exists(new_contact_username)
-        self._selected_contact_username = new_contact_username
+        self.open_chat_with_contact(new_contact_username)
+
+    def open_chat_with_contact(self, contact_username: str) -> None:
+        if self.main_window is None or not contact_username:
+            return
+        self.messaging_service.create_recent_chat_for_contact_if_not_exists(contact_username)
+        self._selected_contact_username = contact_username
         self._refresh_recent_contact_list()
         self.main_window.show_messages_section()
         self._load_selected_contact_chat()
