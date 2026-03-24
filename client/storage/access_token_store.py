@@ -26,7 +26,7 @@ class AccessTokenStore:
         with self._db.session() as session:
             session.merge(AccessTokenRow(
                 username=username,
-                token_b64=self._cipher.seal_text(access_token),
+                token_b64=self._cipher.seal_text(access_token, context=username.encode()),
                 updated_at=datetime.now(timezone.utc),
             ))
 
@@ -39,7 +39,7 @@ class AccessTokenStore:
             return None
 
         try:
-            return self._cipher.open_text(row.token_b64)
+            return self._cipher.open_text(row.token_b64, context=username.encode())
         except SecretError as exc:
             logger.warning("Discarding unreadable stored access token for %s: %s", username, exc)
             self.delete_access_token(username)
