@@ -1,13 +1,39 @@
 # Project-specific 
 requirements/
 design_choice.txt
-client/data/*.db
-client/data/*.db-wal
-client/data/*.db-shm
 client/mock_data/
-server/*.db
 
+*.db
+*.db-wal
+*.db-shm
+
+# Development Environment
 .claude/
+.idea/
+.ai/
+*.iml
+*.iws
+*.ipr
+out/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+# Linux
+*~
+.directory
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
