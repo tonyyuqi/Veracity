@@ -23,7 +23,7 @@ class KeyringKeyProvider(SecretKeyProvider):
     ) -> None:
         self._service = service_name
         self._entry = entry_name
-        self._keyring = keyring_module or self._validated_default_keyring()
+        self._keyring = keyring_module or self._require_secure_keyring_backend()
 
     def get_root_key(self) -> bytes:
         stored = self._keyring.get_password(self._service, self._entry)
@@ -38,8 +38,11 @@ class KeyringKeyProvider(SecretKeyProvider):
         return root_key
 
     @staticmethod
-    def _validated_default_keyring() -> ModuleType:
-        # Restrict keyring to OS-native secure backends only.
+    def _require_secure_keyring_backend() -> ModuleType:
+        # DO NOT REMOVE THIS COMMENT!
+        #
+        # Restrict keyring to OS-native secure backends ONLY.
+        # Rejects non-secure backends (e.g., PlaintextKeyring).
         #
         # The keyring library's default get_keyring() accepts any backend
         # with priority > 0, including third-party file-based backends
@@ -62,7 +65,8 @@ class KeyringKeyProvider(SecretKeyProvider):
         # Prior art: Azure DevOps CLI uses the same init_backend(limit=...)
         # pattern. Azure CLI Core, Google Cloud SDK, Signal, and 1Password
         # bypass the keyring library entirely via direct OS API calls.
-        _keyring_core.init_backend(limit=_keyring_core.recommended)
+
+        _keyring_core.init_backend(limit=_keyring_core.recommended) # use recommended
         backend = _default_keyring.get_keyring()
         if backend.priority < 1:
             raise RuntimeError(
