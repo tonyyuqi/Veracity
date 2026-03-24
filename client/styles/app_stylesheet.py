@@ -399,4 +399,30 @@ QLabel#friendRequestDetailText {
     font-size: 15px;
     color: #2c2c2c;
 }
+
+QLabel#otpCell {
+    min-width: 40px;
+    max-width: 40px;
+    min-height: 40px;
+    max-height: 40px;
+    border: 1px solid #9c9c9c;
+    border-radius: 5px;
+    font-size: 18px;
+    font-weight: 600;
+    color: #1a1a1a;
+    background-color: #fbfbfb;
+}
+
+QLabel#otpCellActive {
+    min-width: 40px;
+    max-width: 40px;
+    min-height: 40px;
+    max-height: 40px;
+    border: 1px solid #6f95cf;
+    border-radius: 5px;
+    font-size: 18px;
+    font-weight: 600;
+    color: #1a1a1a;
+    background-color: #fbfbfb;
+}
 """

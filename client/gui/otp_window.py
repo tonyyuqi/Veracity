@@ -1,9 +1,7 @@
 from PySide6.QtCore import Qt  # pyright: ignore[reportMissingImports]
-from PySide6.QtGui import QIntValidator  # pyright: ignore[reportMissingImports]
 from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMessageBox,
     QPushButton,
     QSizePolicy,
@@ -12,21 +10,20 @@ from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QWidget,
 )
 
+from gui.otp_digit_input import OTPDigitInput
+
 
 class OTPWindow(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("OTP Verification")
-        self.setFixedSize(400, 150)
+        self.setFixedSize(400, 180)
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, False)
 
         title = QLabel("Please enter OTP")
         title.setObjectName("otpTitle")
 
-        self.otp_input = QLineEdit()
-        self.otp_input.setPlaceholderText("Enter OTP code")
-        self.otp_input.setValidator(QIntValidator(0, 999999, self))
-        self.otp_input.setMaxLength(6)
+        self.otp_input = OTPDigitInput()
 
         self.back_button = QPushButton("Back to Login")
         self.continue_button = QPushButton("Continue")
@@ -47,14 +44,14 @@ class OTPWindow(QWidget):
         self.setLayout(layout)
 
     def get_otp(self) -> str:
-        return self.otp_input.text()
+        return self.otp_input.get_otp()
 
     def display_auth_result(self, is_success: bool, message: str) -> None:
         if not is_success:
             QMessageBox.warning(self, "OTP Failed", message)
 
     def clear_otp(self) -> None:
-        self.otp_input.clear()
+        self.otp_input.clear_otp()
 
     def keyPressEvent(self, event) -> None:
         key = event.key()

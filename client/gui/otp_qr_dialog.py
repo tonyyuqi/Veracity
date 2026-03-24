@@ -14,11 +14,11 @@ from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QLineEdit,
     QMessageBox,
     QPushButton,
-    QSizePolicy,
-    QSpacerItem,
     QVBoxLayout,
     QWidget,
 )
+
+from gui.otp_digit_input import OTPDigitInput
 
 
 class OTPQRDialog(QDialog):
@@ -30,7 +30,7 @@ class OTPQRDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self._otp_uri = otp_uri
-        self._first_otp_input: QLineEdit | None = None
+        self._first_otp_input: OTPDigitInput | None = None
         self._otp_verifier = otp_verifier
         self.setWindowTitle("Set up 2-Step Verification")
         self.setModal(True)
@@ -121,10 +121,7 @@ class OTPQRDialog(QDialog):
         verify_divider_layout.addSpacing(8)
         verify_divider_layout.addWidget(verify_right_line, 1)
 
-        self._first_otp_input = QLineEdit()
-        self._first_otp_input.setPlaceholderText("Enter 6-digit code from authenticator")
-        self._first_otp_input.setMaxLength(6)
-        self._first_otp_input.setFixedHeight(34)
+        self._first_otp_input = OTPDigitInput()
 
         layout = QVBoxLayout()
         layout.setContentsMargins(24, 18, 24, 20)
@@ -147,18 +144,17 @@ class OTPQRDialog(QDialog):
     def _handle_continue_clicked(self) -> None:
         if self._first_otp_input is None:
             return
-        otp_code = self._first_otp_input.text().strip()
-        if len(otp_code) != 6 or not otp_code.isdigit():
+        otp_code = self._first_otp_input.get_otp()
+        if len(otp_code) != 6:
             QMessageBox.warning(self, "Invalid OTP", "Please enter a valid 6-digit OTP code.")
             self._first_otp_input.setFocus()
-            self._first_otp_input.selectAll()
             return
         if self._otp_verifier is not None:
             is_verified, verify_message = self._otp_verifier(otp_code)
             if not is_verified:
                 QMessageBox.warning(self, "OTP Verification Failed", verify_message or "OTP verification failed.")
+                self._first_otp_input.clear_otp()
                 self._first_otp_input.setFocus()
-                self._first_otp_input.selectAll()
                 return
         self.accept()
 
