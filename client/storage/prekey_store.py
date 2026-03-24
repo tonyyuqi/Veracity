@@ -44,7 +44,8 @@ class PreKeyStore:
         onetime_cipher: SecretCipher | None = None,
     ) -> None:
         self._db = db or Database()
-        root_key = KeyringKeyProvider().get_root_key()
+        if signed_cipher is None or onetime_cipher is None:
+            root_key = KeyringKeyProvider().get_root_key()
         self._signed_cipher = signed_cipher or SecretCipher.for_purpose(self._SIGNED_PURPOSE, root_key)
         self._onetime_cipher = onetime_cipher or SecretCipher.for_purpose(self._ONETIME_PURPOSE, root_key)
         self._db.create_tables(DatabaseBase)
@@ -56,6 +57,7 @@ class PreKeyStore:
         _normalize_non_empty(prekey.prekey_id, "prekey_id")
         _require_key_length(prekey.public_key, "public_key")
         _require_key_length(prekey.private_key, "private_key")
+        expires_at = _canonicalize_utc(expires_at)
 
         with self._db.session() as session:
             session.execute(
@@ -197,6 +199,13 @@ def _require_key_length(value: bytes, field_name: str) -> bytes:
     if len(value) != _KEY_LENGTH:
         raise ValueError(f"{field_name} must be {_KEY_LENGTH} bytes, got {len(value)}")
     return value
+
+
+def _canonicalize_utc(dt: datetime) -> datetime:
+    """Reject naive datetimes; convert any aware datetime to UTC."""
+    if dt.tzinfo is None:
+        raise ValueError("datetime must be timezone-aware")
+    return dt.astimezone(timezone.utc)
 
 
 def _ensure_utc(dt: datetime) -> datetime:
