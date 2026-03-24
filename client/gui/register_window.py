@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 from gui.otp_qr_dialog import OTPQRDialog
 from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QFormLayout,
@@ -55,20 +57,19 @@ class RegisterWindow(QWidget):
             self.confirm_password_input.text(),
         )
 
-    def display_register_result(self, is_success: bool, message: str, otp_uri: str | None = None) -> None:
+    def display_register_result(self,
+        is_success: bool,
+        message: str,
+        otp_uri: str | None = None,
+        otp_verifier: Callable[[str], tuple[bool, str]] | None = None,
+    ) -> None:
         if is_success:
             if otp_uri:
-                otp_setup_notice = (
-                    "Registration successful.\n\n"
-                    "Next, we will show your OTP QR code and OTP URI.\n"
-                    "These are required for future logins, and you must save them please.\n\n"
-                    "Click OK to continue to the OTP QR code dialog."
-                )
-                QMessageBox.information(self, "Register", otp_setup_notice)
-                OTPQRDialog(otp_uri=otp_uri, parent=self).exec()
+                self.close()
+                OTPQRDialog(otp_uri=otp_uri, otp_verifier=otp_verifier, parent=None).exec()
             else:
                 QMessageBox.information(self, "Register", message)
-            self.close()
+                self.close()
         else:
             QMessageBox.warning(self, "Register Failed", message)
 

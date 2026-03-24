@@ -137,5 +137,21 @@ class AuthController:
         username, password, confirm_password = self.register_window.get_registration_data()
         is_success, message, otp_uri = self.auth_service.register(username, password, confirm_password)
         if is_success:
-            logger.info("Register succeeded for user: %s", username.strip())
-        self.register_window.display_register_result(is_success, message, otp_uri)
+            logger.info("Register succeeded for user: %s", username)
+        self.register_window.display_register_result(
+            is_success,
+            message,
+            otp_uri,
+            otp_verifier=lambda otp_code: self._verify_first_otp_after_register(username, password, otp_code),
+        )
+
+    def _verify_first_otp_after_register(self, username: str, password: str, otp_code: str) -> tuple[bool, str]:
+        login_result = self.auth_service.auth_api.request_login_from_server(username, password, otp_code)
+        if not login_result.is_success:
+            return False, login_result.message
+        access_token = ""
+        if login_result.data:
+            access_token = str(login_result.data.get("access_token") or "")
+        if access_token:
+            self.auth_service.auth_api.request_logout_from_server(access_token)
+        return True, "OTP verified."
