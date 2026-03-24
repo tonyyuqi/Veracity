@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import Index, Integer, String, UniqueConstraint, text
+from sqlalchemy import Index, Integer, LargeBinary, String, UniqueConstraint, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -30,9 +30,9 @@ class IdentityKeyRow(DatabaseBase):
 
     username: Mapped[str] = mapped_column(String, primary_key=True)
     device_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    signing_pub: Mapped[str] = mapped_column(String(44), nullable=False)
+    signing_pub: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
     signing_priv_sealed: Mapped[str] = mapped_column(String, nullable=False)
-    dh_pub: Mapped[str] = mapped_column(String(44), nullable=False)
+    dh_pub: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
     dh_priv_sealed: Mapped[str] = mapped_column(String, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         default=lambda: datetime.now(timezone.utc),
@@ -53,7 +53,7 @@ class SignedPreKeyRow(DatabaseBase):
 
     username: Mapped[str] = mapped_column(String, primary_key=True)
     prekey_id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    public_key: Mapped[str] = mapped_column(String(44), nullable=False)
+    public_key: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
     private_key_sealed: Mapped[str] = mapped_column(String, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(nullable=False)
     is_current: Mapped[bool] = mapped_column(default=False)
@@ -70,7 +70,7 @@ class OneTimePreKeyRow(DatabaseBase):
 
     username: Mapped[str] = mapped_column(String, primary_key=True)
     prekey_id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    public_key: Mapped[str] = mapped_column(String(44), nullable=False)
+    public_key: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
     private_key_sealed: Mapped[str] = mapped_column(String, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         default=lambda: datetime.now(timezone.utc),
@@ -83,8 +83,8 @@ class PeerIdentityRow(DatabaseBase):
     username: Mapped[str] = mapped_column(String, primary_key=True)
     peer_username: Mapped[str] = mapped_column(String, primary_key=True)
     peer_device_id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    signing_pub: Mapped[str] = mapped_column(String(44), nullable=False)
-    dh_pub: Mapped[str] = mapped_column(String(44), nullable=False)
+    signing_pub: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
+    dh_pub: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
     first_seen_at: Mapped[datetime] = mapped_column(
         default=lambda: datetime.now(timezone.utc),
     )
