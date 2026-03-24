@@ -2,7 +2,6 @@
 Database engine and session management for Project Veracity server.
 """
 
-from contextlib import contextmanager
 from pathlib import Path
 
 from sqlalchemy import create_engine, event
@@ -33,14 +32,6 @@ def init_db() -> None:
     Base.metadata.create_all(engine)
 
 
-@contextmanager
 def get_session():
-    session = SessionFactory()
-    try:
-        yield session
-        session.commit()
-    except Exception:
-        session.rollback()
-        raise
-    finally:
-        session.close()
+    """Open a transactional session: auto-commits on clean exit, auto-rolls back on exception."""
+    return SessionFactory.begin()

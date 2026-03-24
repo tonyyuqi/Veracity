@@ -23,7 +23,7 @@ class AnyMessage:
     receiver: str
     seq: int
     ttl: MessageDestructTimerOption | None = None
-    is_seen: bool = False
+    is_seen: bool = False # TODO: make this optional
     data_payload: Any = None
 
     def is_outgoing(self, logged_in_user_id: str) -> bool:
