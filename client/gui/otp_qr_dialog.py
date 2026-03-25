@@ -150,9 +150,9 @@ class OTPQRDialog(QDialog):
             self._first_otp_input.setFocus()
             return
         if self._otp_verifier is not None:
-            is_verified, verify_message = self._otp_verifier(otp_code)
+            is_verified, _ = self._otp_verifier(otp_code)
             if not is_verified:
-                QMessageBox.warning(self, "OTP Verification Failed", verify_message or "OTP verification failed.")
+                QMessageBox.warning(self, "OTP Verification Failed", "OTP verification failed.")
                 self._first_otp_input.clear_otp()
                 self._first_otp_input.setFocus()
                 return
