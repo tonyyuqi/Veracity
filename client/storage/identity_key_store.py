@@ -16,7 +16,10 @@ _KEY_LENGTH = 32
 
 @dataclass(frozen=True, slots=True)
 class IdentityKeys:
-    """Decrypted view of a local identity. All byte fields are 32-byte raw key material."""
+    """
+    This is the decrypted view of a local identity. 
+    All byte fields are 32-byte raw key material.
+    """
 
     device_id: str
     signing_pub: bytes
@@ -41,20 +44,22 @@ class IdentityKeyStore:
         _require_key_length(keys.dh_pub, "dh_pub")
         _require_key_length(keys.dh_priv, "dh_priv")
 
+        signing_ctx = f"{username}:signing".encode()
+        dh_ctx = f"{username}:dh".encode()
+        signing_priv_sealed = self._cipher.seal_bytes(keys.signing_priv, context=signing_ctx)
+        dh_priv_sealed = self._cipher.seal_bytes(keys.dh_priv, context=dh_ctx)
+
+        row = IdentityKeyRow(
+            username=username,
+            device_id=keys.device_id,
+            signing_pub=keys.signing_pub,
+            signing_priv_sealed=signing_priv_sealed,
+            dh_pub=keys.dh_pub,
+            dh_priv_sealed=dh_priv_sealed,
+            created_at=datetime.now(timezone.utc),
+        )
         with self._db.session() as session:
-            session.merge(IdentityKeyRow(
-                username=username,
-                device_id=keys.device_id,
-                signing_pub=keys.signing_pub,
-                signing_priv_sealed=self._cipher.seal_bytes(
-                    keys.signing_priv, context=f"{username}:signing".encode(),
-                ),
-                dh_pub=keys.dh_pub,
-                dh_priv_sealed=self._cipher.seal_bytes(
-                    keys.dh_priv, context=f"{username}:dh".encode(),
-                ),
-                created_at=datetime.now(timezone.utc),
-            ))
+            session.merge(row)
 
     def get(self, username: str) -> IdentityKeys | None:
         username = _normalize_non_empty(username, "username")
@@ -64,22 +69,23 @@ class IdentityKeyStore:
         if row is None:
             return None
 
+        signing_ctx = f"{username}:signing".encode()
+        dh_ctx = f"{username}:dh".encode()
         try:
-            return IdentityKeys(
-                device_id=row.device_id,
-                signing_pub=row.signing_pub,
-                signing_priv=self._cipher.open_bytes(
-                    row.signing_priv_sealed, context=f"{username}:signing".encode(),
-                ),
-                dh_pub=row.dh_pub,
-                dh_priv=self._cipher.open_bytes(
-                    row.dh_priv_sealed, context=f"{username}:dh".encode(),
-                ),
-            )
+            signing_priv = self._cipher.open_bytes(row.signing_priv_sealed, context=signing_ctx)
+            dh_priv = self._cipher.open_bytes(row.dh_priv_sealed, context=dh_ctx)
         except SecretError as exc:
             logger.warning("Discarding unreadable identity keys for %s: %s", username, exc)
             self.delete(username)
             return None
+
+        return IdentityKeys(
+            device_id=row.device_id,
+            signing_pub=row.signing_pub,
+            signing_priv=signing_priv,
+            dh_pub=row.dh_pub,
+            dh_priv=dh_priv,
+        )
 
     def delete(self, username: str) -> bool:
         username = _normalize_non_empty(username, "username")
