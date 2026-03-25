@@ -105,6 +105,16 @@ def bind_session_device(
     authenticated_session: Annotated[AuthenticatedSession, Depends(require_authenticated_session)],
 ):
     """
+    Re-bind an existing device to a new session (e.g. after re-login).
+
+    This is NOT needed after initial device registration — POST /devices/prekey-bundles
+    already binds the session automatically within its transaction. This endpoint
+    is only for when a user logs in again (new session) and needs to re-attach
+    their existing device.
+
+    Requires an Ed25519 signature over "PV-SESSION-BIND\\0{session_id}\\0{username}\\0{device_id}"
+    to prove the caller holds the device's identity signing private key.
+
     PUT /auth/session/device HTTP/1.1
     Authorization: Bearer <access_token>
     Content-Type: application/json

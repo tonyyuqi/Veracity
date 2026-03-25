@@ -227,7 +227,5 @@ def _ensure_utc(dt: datetime) -> datetime:
         - SQLite discards timezone info before storage
         - In _canonicalize_utc we ensure storing as UTC
         - Thus, when retrieve data from SQLite DB, need to re-attach
-        
-
     """
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)

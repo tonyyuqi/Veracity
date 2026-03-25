@@ -29,6 +29,15 @@ def register_prekey_bundle(
     authenticated_session: Annotated[AuthenticatedSession, Depends(require_authenticated_session)],
 ):
     """
+    Register a new device with a complete prekey bundle.
+
+    This endpoint creates the device, stores all prekeys, AND automatically
+    binds the current session to the new device — all in one atomic transaction.
+    The client does NOT need to call PUT /auth/session/device afterwards.
+
+    PUT /auth/session/device is only needed when re-logging in with an
+    existing device (new session, same device).
+
     POST /devices/prekey-bundles HTTP/1.1
     Authorization: Bearer <access_token>
     Content-Type: application/json
