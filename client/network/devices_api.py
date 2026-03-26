@@ -63,12 +63,14 @@ class DevicesAPI(BaseAPI):
                 data = json.loads(raw_body) if raw_body else {}
                 if not isinstance(data, dict):
                     return _Result(False, "Unexpected registration response.")
-                return _Result(True, "Device registered.", data.get("device_id"))
+                device_id = data.get("device_id")
+                assert device_id, f"Server success without device_id: {data!r}"
+                return _Result(True, "Device registered.", device_id)
         except error.HTTPError as http_error:
             detail = HttpErrorParser.extract_detail(http_error.read().decode("utf-8"))
             match http_error.code:
                 case 401:           return _Result(False, "Unauthorized. Please log in again.")
-                case 409:           return _Result(False, "Device already registered.")
+                case 409:           return _Result(False, detail or "Registration conflict.")
                 case 422:           return _Result(False, detail or "Invalid prekey bundle.")
                 case c if c >= 500: return _Result(False, f"Server error ({c}). Try again later.")
                 case c:             return _Result(False, detail or f"Request failed ({c}).")

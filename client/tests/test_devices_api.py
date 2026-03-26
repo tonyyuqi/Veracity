@@ -76,6 +76,10 @@ class SuccessTests(unittest.TestCase):
         mock_request.Request = capture_request
         _call_register(DevicesAPI(base_url="http://test"))
 
+        self.assertEqual(captured_request["url"], "http://test/devices/prekey-bundles")
+        self.assertEqual(captured_request["method"], "POST")
+        self.assertEqual(captured_request["headers"]["Content-Type"], "application/json")
+
         body = json.loads(captured_request["data"].decode("utf-8"))
         self.assertIn("identity_signing_key", body)
         self.assertIn("identity_dh_key", body)
@@ -113,14 +117,12 @@ class SuccessTests(unittest.TestCase):
         self.assertIn("Unexpected", result.message)
 
     @patch("network.devices_api.request")
-    def test_empty_response_body(self, mock_request: MagicMock) -> None:
+    def test_empty_response_body_asserts(self, mock_request: MagicMock) -> None:
         mock_request.urlopen.return_value = _mock_response("")
         mock_request.Request = MagicMock(return_value=MagicMock())
 
-        result = _call_register(DevicesAPI(base_url="http://test"))
-
-        self.assertTrue(result.is_success)
-        self.assertIsNone(result.device_id)
+        with self.assertRaises(AssertionError):
+            _call_register(DevicesAPI(base_url="http://test"))
 
 
 class ErrorHandlingTests(unittest.TestCase):
@@ -142,7 +144,7 @@ class ErrorHandlingTests(unittest.TestCase):
         result = _call_register(DevicesAPI(base_url="http://test"))
 
         self.assertFalse(result.is_success)
-        self.assertIn("already registered", result.message)
+        self.assertIn("Resource conflict", result.message)
 
     @patch("network.devices_api.request")
     def test_422_with_detail(self, mock_request: MagicMock) -> None:
