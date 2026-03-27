@@ -101,6 +101,83 @@ QPushButton#secondaryButton:pressed {
     color: #101010;
 }
 
+QPushButton#friendRequestAcceptButton {
+    color: #ffffff;
+    border: 1px solid #2e7d32;
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 #9fe6b1,
+        stop: 0.48 #5fc97a,
+        stop: 0.49 #3eaf5f,
+        stop: 1 #2c914a
+    );
+}
+
+QPushButton#friendRequestAcceptButton:hover {
+    border: 1px solid #25692a;
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 #b0efbf,
+        stop: 0.48 #71d58b,
+        stop: 0.49 #4fbd6f,
+        stop: 1 #39a659
+    );
+}
+
+QPushButton#friendRequestAcceptButton:pressed {
+    border: 1px solid #215d25;
+    color: #eaffea;
+    padding-top: 4px;
+    padding-bottom: 2px;
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 #2c914a,
+        stop: 0.45 #3eaf5f,
+        stop: 0.46 #5fc97a,
+        stop: 1 #9fe6b1
+    );
+}
+
+QPushButton#friendRequestRejectButton,
+QPushButton#friendRequestBlockButton {
+    color: #ffffff;
+    border: 1px solid #a42a2a;
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 #f4a5a1,
+        stop: 0.48 #e76a62,
+        stop: 0.49 #d94b43,
+        stop: 1 #bf342d
+    );
+}
+
+QPushButton#friendRequestRejectButton:hover,
+QPushButton#friendRequestBlockButton:hover {
+    border: 1px solid #8f2424;
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 #f7b5b1,
+        stop: 0.48 #ee7e76,
+        stop: 0.49 #e15f57,
+        stop: 1 #ca433b
+    );
+}
+
+QPushButton#friendRequestRejectButton:pressed,
+QPushButton#friendRequestBlockButton:pressed {
+    border: 1px solid #7a1e1e;
+    color: #ffecec;
+    padding-top: 4px;
+    padding-bottom: 2px;
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 #bf342d,
+        stop: 0.45 #d94b43,
+        stop: 0.46 #e76a62,
+        stop: 1 #f4a5a1
+    );
+}
+
 QLineEdit {
     min-height: 22px;
     border: 1px solid #9c9c9c;

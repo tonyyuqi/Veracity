@@ -1,5 +1,7 @@
+from collections.abc import Callable
+
 from PySide6.QtCore import Qt  # pyright: ignore[reportMissingImports]
-from PySide6.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget  # pyright: ignore[reportMissingImports]
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget  # pyright: ignore[reportMissingImports]
 
 
 class MainWindowFriendRequestDetailWidget(QWidget):
@@ -22,5 +24,31 @@ class MainWindowFriendRequestDetailWidget(QWidget):
         self._request_text_label.setWordWrap(True)
         layout.addWidget(self._request_text_label)
 
+        action_layout = QHBoxLayout()
+        action_layout.setContentsMargins(0, 6, 0, 0)
+        action_layout.setSpacing(8)
+
+        self.accept_button = QPushButton("Accept")
+        self.accept_button.setObjectName("friendRequestAcceptButton")
+        self.reject_button = QPushButton("Reject")
+        self.reject_button.setObjectName("friendRequestRejectButton")
+        self.block_button = QPushButton("Block")
+        self.block_button.setObjectName("friendRequestBlockButton")
+
+        action_layout.addWidget(self.accept_button)
+        action_layout.addWidget(self.reject_button)
+        action_layout.addWidget(self.block_button)
+        action_layout.addStretch(1)
+        layout.addLayout(action_layout)
+
     def set_friend_request(self, request_text: str) -> None:
         self._request_text_label.setText(request_text)
+
+    def bind_accept_clicked(self, handler: Callable[[], None]) -> None:
+        pass
+
+    def bind_reject_clicked(self, handler: Callable[[], None]) -> None:
+        pass
+
+    def bind_block_clicked(self, handler: Callable[[], None]) -> None:
+        pass
