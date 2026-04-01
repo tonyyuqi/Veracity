@@ -20,7 +20,21 @@ class RegisterBundleResult:
     device_id: str | None = None
 
 
+@dataclass(frozen=True)
+class ReplaceKeyResult:
+    is_success: bool
+    message: str
+
+
+@dataclass(frozen=True)
+class UploadPreKeysResult:
+    is_success: bool
+    message: str
+    uploaded: int | None = None
+
+
 class DevicesAPI(BaseAPI):
+
     def register_prekey_bundle(
         self,
         access_token: str,
@@ -32,7 +46,9 @@ class DevicesAPI(BaseAPI):
         bundle_signature: bytes,
         one_time_prekeys: Sequence[tuple[str, bytes]],
     ) -> RegisterBundleResult:
-        payload = json.dumps({
+        _R = RegisterBundleResult
+
+        body = json.dumps({
             "identity_signing_key": _b64(identity_signing_pub),
             "identity_dh_key": _b64(identity_dh_pub),
             "signed_prekey": {
@@ -46,38 +62,94 @@ class DevicesAPI(BaseAPI):
             ],
         }).encode("utf-8")
 
-        reg_request = request.Request(
+        req = request.Request(
             url=f"{self._base_url}/devices/prekey-bundles",
-            data=payload,
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {access_token}",
-            },
-            method="POST",
+            data=body, headers=self._auth_headers(access_token), method="POST",
         )
 
-        _Result = RegisterBundleResult
         try:
-            with request.urlopen(reg_request, timeout=self._timeout_seconds) as response:
-                raw_body = response.read().decode("utf-8")
-                data = json.loads(raw_body) if raw_body else {}
+            with request.urlopen(req, timeout=self._timeout_seconds) as resp:
+                raw = resp.read().decode("utf-8")
+                data = json.loads(raw) if raw else {}
                 if not isinstance(data, dict):
-                    return _Result(False, "Unexpected registration response.")
+                    return _R(False, "Unexpected registration response.")
                 device_id = data.get("device_id")
                 assert device_id, f"Server success without device_id: {data!r}"
-                return _Result(True, "Device registered.", device_id)
-        except error.HTTPError as http_error:
-            detail = HttpErrorParser.extract_detail(http_error.read().decode("utf-8"))
-            match http_error.code:
-                case 401:           return _Result(False, "Unauthorized. Please log in again.")
-                case 409:           return _Result(False, detail or "Registration conflict.")
-                case 422:           return _Result(False, detail or "Invalid prekey bundle.")
-                case c if c >= 500: return _Result(False, f"Server error ({c}). Try again later.")
-                case c:             return _Result(False, detail or f"Request failed ({c}).")
-        except (error.URLError, TimeoutError):
-            return _Result(False, "Cannot connect to server.")
-        except json.JSONDecodeError:
-            return _Result(False, "Server returned malformed response.")
+                return _R(True, "Device registered.", device_id)
+        except error.HTTPError as e:
+            return _R(False, self._parse_error(e))
+        except (error.URLError, TimeoutError): return _R(False, "Cannot connect to server.")
+        except json.JSONDecodeError: return _R(False, "Server returned malformed response.")
+
+
+    def replace_signed_prekey(
+        self,
+        access_token: str,
+        signed_prekey_id: str,
+        signed_prekey_pub: bytes,
+        signed_prekey_expires_at: datetime,
+        bundle_signature: bytes,
+    ) -> ReplaceKeyResult:
+        _R = ReplaceKeyResult
+
+        body = json.dumps({
+            "signed_prekey": {
+                "id": signed_prekey_id,
+                "public_key": _b64(signed_prekey_pub),
+                "expires_at": _format_utc(signed_prekey_expires_at),
+            },
+            "bundle_signature": _b64(bundle_signature),
+        }).encode("utf-8")
+
+        req = request.Request(
+            url=f"{self._base_url}/devices/prekey-bundles/signed-prekey",
+            data=body, headers=self._auth_headers(access_token), method="PUT",
+        )
+
+        try:
+            request.urlopen(req, timeout=self._timeout_seconds)
+            return _R(True, "Signed prekey rotated.")
+        except error.HTTPError as e: return _R(False, self._parse_error(e))
+        except (error.URLError, TimeoutError): return _R(False, "Cannot connect to server.")
+
+    def upload_one_time_prekeys(
+        self,
+        access_token: str,
+        one_time_prekeys: Sequence[tuple[str, bytes]],
+    ) -> UploadPreKeysResult:
+        _R = UploadPreKeysResult
+        body = json.dumps({
+            "one_time_prekeys": [
+                {"id": pid, "public_key": _b64(pub)} for pid, pub in one_time_prekeys
+            ],
+        }).encode("utf-8")
+        req = request.Request(
+            url=f"{self._base_url}/devices/prekey-bundles/one-time-prekeys",
+            data=body, headers=self._auth_headers(access_token), method="POST",
+        )
+        try:
+            with request.urlopen(req, timeout=self._timeout_seconds) as resp:
+                raw = resp.read().decode("utf-8")
+                data = json.loads(raw) if raw else {}
+                uploaded = data.get("uploaded") if isinstance(data, dict) else None
+                return _R(True, "One-time prekeys uploaded.", uploaded)
+        except error.HTTPError as e:
+            return _R(False, self._parse_error(e))
+        except (error.URLError, TimeoutError): return _R(False, "Cannot connect to server.")
+        except json.JSONDecodeError: return _R(False, "Server returned malformed response.")
+
+
+    def _auth_headers(self, token: str) -> dict[str, str]:
+        return {"Content-Type": "application/json", "Authorization": f"Bearer {token}"}
+
+    def _parse_error(self, e: error.HTTPError) -> str:
+        detail = HttpErrorParser.extract_detail(e.read().decode("utf-8"))
+        match e.code:
+            case 401:           return "Unauthorized. Please log in again."
+            case 409:           return detail or "Resource conflict."
+            case 422:           return detail or "Invalid request data."
+            case c if c >= 500: return f"Server error ({c}). Try again later."
+            case c:             return detail or f"Request failed ({c})."
 
 
 def _b64(raw: bytes) -> str:

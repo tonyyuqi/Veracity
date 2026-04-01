@@ -28,7 +28,11 @@ _UTC_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 def generate_ed25519_keypair() -> tuple[bytes, bytes]:
     """Generate an Ed25519 signing keypair.
 
-    Returns (private_key_32_bytes, public_key_32_bytes).
+    Returns (
+        private_key_32_bytes, 
+        public_key_32_bytes
+    ).
+
     The private key is the 32-byte seed; reconstruct via
     Ed25519PrivateKey.from_private_bytes(seed).
     """
@@ -37,15 +41,20 @@ def generate_ed25519_keypair() -> tuple[bytes, bytes]:
 
 
 def generate_x25519_keypair() -> tuple[bytes, bytes]:
-    """Generate an X25519 Diffie-Hellman keypair.
+    """
+    Generate an X25519 Diffie-Hellman keypair.
 
-    Returns (private_key_32_bytes, public_key_32_bytes).
+    Returns (
+        private_key_32_bytes, 
+        public_key_32_bytes
+    )
     """
     private_key = X25519PrivateKey.generate()
     return private_key.private_bytes_raw(), private_key.public_key().public_bytes_raw()
 
 
 def sign_prekey_bundle(
+    *, # prevent misuse
     signing_private_key: bytes,
     username: str,
     identity_dh_pub: bytes,
@@ -65,6 +74,7 @@ def sign_prekey_bundle(
 
 
 def verify_prekey_bundle(
+    *, # prevent misuse
     signing_public_key: bytes,
     signature: bytes,
     username: str,
@@ -73,7 +83,12 @@ def verify_prekey_bundle(
     signed_prekey_pub: bytes,
     expires_at: datetime,
 ) -> bool:
-    """Verify an Ed25519 bundle signature. Returns True if valid, False otherwise."""
+    """
+    Verify an Ed25519 bundle signature. 
+    Returns:
+        - True if valid signature.
+        - False if otherwise.
+    """
     message = _encode_bundle_message(
         username, identity_dh_pub, signed_prekey_id, signed_prekey_pub, expires_at,
     )

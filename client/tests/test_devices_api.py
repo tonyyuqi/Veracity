@@ -11,7 +11,7 @@ CLIENT_ROOT = __import__("pathlib").Path(__file__).resolve().parents[1]
 if str(CLIENT_ROOT) not in sys.path:
     sys.path.insert(0, str(CLIENT_ROOT))
 
-from network.devices_api import DevicesAPI, RegisterBundleResult
+from network.devices_api import DevicesAPI, RegisterBundleResult, ReplaceKeyResult, UploadPreKeysResult
 
 
 def _mock_response(body: str, status: int = 200) -> MagicMock:
@@ -233,6 +233,123 @@ class EncodingTests(unittest.TestCase):
 
         body = json.loads(captured_data.decode("utf-8"))
         self.assertEqual(body["signed_prekey"]["expires_at"], "2030-06-15T04:00:00Z")
+
+
+class ReplaceSignedPreKeyTests(unittest.TestCase):
+    def _call_replace(self, api: DevicesAPI) -> ReplaceKeyResult:
+        return api.replace_signed_prekey(
+            _TOKEN, _SPK_ID, _SPK_PUB, _SPK_EXPIRES, _SIGNATURE,
+        )
+
+    @patch("network.devices_api.request")
+    def test_success_204(self, mock_request: MagicMock) -> None:
+        mock_request.urlopen.return_value = _mock_response("")
+        mock_request.Request = MagicMock(return_value=MagicMock())
+
+        result = self._call_replace(DevicesAPI(base_url="http://test"))
+
+        self.assertTrue(result.is_success)
+        self.assertIn("rotated", result.message.lower())
+
+    @patch("network.devices_api.request")
+    def test_payload_structure(self, mock_request: MagicMock) -> None:
+        mock_request.urlopen.return_value = _mock_response("")
+
+        captured = None
+
+        def capture_request(*args, **kwargs):
+            nonlocal captured
+            captured = kwargs
+            return MagicMock()
+
+        mock_request.Request = capture_request
+        self._call_replace(DevicesAPI(base_url="http://test"))
+
+        self.assertEqual(captured["url"], "http://test/devices/prekey-bundles/signed-prekey")
+        self.assertEqual(captured["method"], "PUT")
+
+        body = json.loads(captured["data"].decode("utf-8"))
+        self.assertIn("signed_prekey", body)
+        self.assertIn("bundle_signature", body)
+        self.assertNotIn("identity_signing_key", body)
+
+    @patch("network.devices_api.request")
+    def test_401_unauthorized(self, mock_request: MagicMock) -> None:
+        mock_request.urlopen.side_effect = _mock_http_error(401)
+        mock_request.Request = MagicMock(return_value=MagicMock())
+
+        result = self._call_replace(DevicesAPI(base_url="http://test"))
+
+        self.assertFalse(result.is_success)
+        self.assertIn("Unauthorized", result.message)
+
+    @patch("network.devices_api.request")
+    def test_422_with_detail(self, mock_request: MagicMock) -> None:
+        mock_request.urlopen.side_effect = _mock_http_error(
+            422, '{"detail": "Invalid bundle signature"}',
+        )
+        mock_request.Request = MagicMock(return_value=MagicMock())
+
+        result = self._call_replace(DevicesAPI(base_url="http://test"))
+
+        self.assertFalse(result.is_success)
+        self.assertIn("Invalid bundle signature", result.message)
+
+
+class UploadOneTimePreKeysTests(unittest.TestCase):
+    def _call_upload(self, api: DevicesAPI) -> UploadPreKeysResult:
+        return api.upload_one_time_prekeys(_TOKEN, _OTP_PREKEYS)
+
+    @patch("network.devices_api.request")
+    def test_success_with_count(self, mock_request: MagicMock) -> None:
+        mock_request.urlopen.return_value = _mock_response('{"uploaded": 5}')
+        mock_request.Request = MagicMock(return_value=MagicMock())
+
+        result = self._call_upload(DevicesAPI(base_url="http://test"))
+
+        self.assertTrue(result.is_success)
+        self.assertEqual(result.uploaded, 5)
+
+    @patch("network.devices_api.request")
+    def test_payload_structure(self, mock_request: MagicMock) -> None:
+        mock_request.urlopen.return_value = _mock_response('{"uploaded": 2}')
+
+        captured = None
+
+        def capture_request(*args, **kwargs):
+            nonlocal captured
+            captured = kwargs
+            return MagicMock()
+
+        mock_request.Request = capture_request
+        self._call_upload(DevicesAPI(base_url="http://test"))
+
+        self.assertEqual(captured["url"], "http://test/devices/prekey-bundles/one-time-prekeys")
+        self.assertEqual(captured["method"], "POST")
+
+        body = json.loads(captured["data"].decode("utf-8"))
+        self.assertEqual(len(body["one_time_prekeys"]), 2)
+        self.assertNotIn("signed_prekey", body)
+
+    @patch("network.devices_api.request")
+    def test_409_conflict(self, mock_request: MagicMock) -> None:
+        mock_request.urlopen.side_effect = _mock_http_error(409, '{"detail": "Duplicate prekey id"}')
+        mock_request.Request = MagicMock(return_value=MagicMock())
+
+        result = self._call_upload(DevicesAPI(base_url="http://test"))
+
+        self.assertFalse(result.is_success)
+        self.assertIn("Duplicate prekey id", result.message)
+
+    @patch("network.devices_api.request")
+    def test_network_error(self, mock_request: MagicMock) -> None:
+        mock_request.urlopen.side_effect = error.URLError("Connection refused")
+        mock_request.Request = MagicMock(return_value=MagicMock())
+
+        result = self._call_upload(DevicesAPI(base_url="http://test"))
+
+        self.assertFalse(result.is_success)
+        self.assertIn("Cannot connect", result.message)
 
 
 if __name__ == "__main__":

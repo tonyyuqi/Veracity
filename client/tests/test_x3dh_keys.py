@@ -39,6 +39,21 @@ _TV_EXPECTED_SIGNATURE = bytes.fromhex(
 )
 
 
+def _sign(priv, username, dh_pub, spk_id, spk_pub, expires_at):
+    return sign_prekey_bundle(
+        signing_private_key=priv, username=username, identity_dh_pub=dh_pub,
+        signed_prekey_id=spk_id, signed_prekey_pub=spk_pub, expires_at=expires_at,
+    )
+
+
+def _verify(pub, sig, username, dh_pub, spk_id, spk_pub, expires_at):
+    return verify_prekey_bundle(
+        signing_public_key=pub, signature=sig, username=username,
+        identity_dh_pub=dh_pub, signed_prekey_id=spk_id,
+        signed_prekey_pub=spk_pub, expires_at=expires_at,
+    )
+
+
 class KeyGenerationTests(unittest.TestCase):
     def test_ed25519_keypair_lengths(self) -> None:
         priv, pub = generate_ed25519_keypair()
@@ -62,12 +77,8 @@ class KeyGenerationTests(unittest.TestCase):
 
     def test_ed25519_reconstruction_round_trip(self) -> None:
         priv, pub = generate_ed25519_keypair()
-        sig = sign_prekey_bundle(
-            priv, _TV_USERNAME, _TV_DH_PUB, _TV_SPK_ID, _TV_SPK_PUB, _TV_EXPIRES,
-        )
-        self.assertTrue(verify_prekey_bundle(
-            pub, sig, _TV_USERNAME, _TV_DH_PUB, _TV_SPK_ID, _TV_SPK_PUB, _TV_EXPIRES,
-        ))
+        sig = _sign(priv, _TV_USERNAME, _TV_DH_PUB, _TV_SPK_ID, _TV_SPK_PUB, _TV_EXPIRES)
+        self.assertTrue(_verify(pub, sig, _TV_USERNAME, _TV_DH_PUB, _TV_SPK_ID, _TV_SPK_PUB, _TV_EXPIRES))
 
 
 class SignVerifyTests(unittest.TestCase):
@@ -77,36 +88,32 @@ class SignVerifyTests(unittest.TestCase):
         spk_pub = os.urandom(32)
         exp = datetime.now(timezone.utc) + timedelta(days=30)
 
-        sig = sign_prekey_bundle(priv, "bob", dh_pub, _TV_SPK_ID, spk_pub, exp)
-        self.assertTrue(verify_prekey_bundle(pub, sig, "bob", dh_pub, _TV_SPK_ID, spk_pub, exp))
+        sig = _sign(priv, "bob", dh_pub, _TV_SPK_ID, spk_pub, exp)
+        self.assertTrue(_verify(pub, sig, "bob", dh_pub, _TV_SPK_ID, spk_pub, exp))
 
     def test_wrong_key_rejects(self) -> None:
         priv_a, _ = generate_ed25519_keypair()
         _, pub_b = generate_ed25519_keypair()
 
-        sig = sign_prekey_bundle(
-            priv_a, _TV_USERNAME, _TV_DH_PUB, _TV_SPK_ID, _TV_SPK_PUB, _TV_EXPIRES,
-        )
-        self.assertFalse(verify_prekey_bundle(
-            pub_b, sig, _TV_USERNAME, _TV_DH_PUB, _TV_SPK_ID, _TV_SPK_PUB, _TV_EXPIRES,
-        ))
+        sig = _sign(priv_a, _TV_USERNAME, _TV_DH_PUB, _TV_SPK_ID, _TV_SPK_PUB, _TV_EXPIRES)
+        self.assertFalse(_verify(pub_b, sig, _TV_USERNAME, _TV_DH_PUB, _TV_SPK_ID, _TV_SPK_PUB, _TV_EXPIRES))
 
     def test_tampered_signature_rejects(self) -> None:
         sig = bytearray(_TV_EXPECTED_SIGNATURE)
         sig[0] ^= 0xFF
-        self.assertFalse(verify_prekey_bundle(
+        self.assertFalse(_verify(
             _TV_SIGNING_PUB, bytes(sig),
             _TV_USERNAME, _TV_DH_PUB, _TV_SPK_ID, _TV_SPK_PUB, _TV_EXPIRES,
         ))
 
     def test_tampered_username_rejects(self) -> None:
-        self.assertFalse(verify_prekey_bundle(
+        self.assertFalse(_verify(
             _TV_SIGNING_PUB, _TV_EXPECTED_SIGNATURE,
             "mallory", _TV_DH_PUB, _TV_SPK_ID, _TV_SPK_PUB, _TV_EXPIRES,
         ))
 
     def test_malformed_public_key_returns_false(self) -> None:
-        self.assertFalse(verify_prekey_bundle(
+        self.assertFalse(_verify(
             b"\x00" * 16, _TV_EXPECTED_SIGNATURE,
             _TV_USERNAME, _TV_DH_PUB, _TV_SPK_ID, _TV_SPK_PUB, _TV_EXPIRES,
         ))
@@ -117,17 +124,15 @@ class DatetimeHandlingTests(unittest.TestCase):
         priv, _ = generate_ed25519_keypair()
         naive = datetime(2030, 1, 1)
         with self.assertRaises(ValueError):
-            sign_prekey_bundle(priv, "alice", _TV_DH_PUB, _TV_SPK_ID, _TV_SPK_PUB, naive)
+            _sign(priv, "alice", _TV_DH_PUB, _TV_SPK_ID, _TV_SPK_PUB, naive)
 
     def test_timezone_canonicalization(self) -> None:
         priv, pub = generate_ed25519_keypair()
         utc_time = datetime(2030, 6, 15, 4, 0, 0, tzinfo=timezone.utc)
         plus8_time = datetime(2030, 6, 15, 12, 0, 0, tzinfo=timezone(timedelta(hours=8)))
 
-        sig = sign_prekey_bundle(priv, "alice", _TV_DH_PUB, _TV_SPK_ID, _TV_SPK_PUB, utc_time)
-        self.assertTrue(verify_prekey_bundle(
-            pub, sig, "alice", _TV_DH_PUB, _TV_SPK_ID, _TV_SPK_PUB, plus8_time,
-        ))
+        sig = _sign(priv, "alice", _TV_DH_PUB, _TV_SPK_ID, _TV_SPK_PUB, utc_time)
+        self.assertTrue(_verify(pub, sig, "alice", _TV_DH_PUB, _TV_SPK_ID, _TV_SPK_PUB, plus8_time))
 
 
 class CrossServerInteropTests(unittest.TestCase):
@@ -140,13 +145,11 @@ class CrossServerInteropTests(unittest.TestCase):
         self.assertEqual(message, _TV_EXPECTED_MESSAGE)
 
     def test_signature_matches_server(self) -> None:
-        sig = sign_prekey_bundle(
-            _TV_SIGNING_PRIV, _TV_USERNAME, _TV_DH_PUB, _TV_SPK_ID, _TV_SPK_PUB, _TV_EXPIRES,
-        )
+        sig = _sign(_TV_SIGNING_PRIV, _TV_USERNAME, _TV_DH_PUB, _TV_SPK_ID, _TV_SPK_PUB, _TV_EXPIRES)
         self.assertEqual(sig, _TV_EXPECTED_SIGNATURE)
 
     def test_server_signature_verifies(self) -> None:
-        self.assertTrue(verify_prekey_bundle(
+        self.assertTrue(_verify(
             _TV_SIGNING_PUB, _TV_EXPECTED_SIGNATURE,
             _TV_USERNAME, _TV_DH_PUB, _TV_SPK_ID, _TV_SPK_PUB, _TV_EXPIRES,
         ))
