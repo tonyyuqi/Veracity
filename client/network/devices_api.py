@@ -33,6 +33,31 @@ class UploadPreKeysResult:
     uploaded: int | None = None
 
 
+@dataclass(frozen=True)
+class ClaimedPreKeyBundle:
+    """
+    Decoded prekey bundle claimed from the server.
+    NOTE: All keys here are raw bytes and belong to the target peer (i.e. the other side you are trying to start X3DH with).
+    """
+    username: str                    # peer username
+    device_id: str                   # peer device id
+    identity_signing_key: bytes      # peer 32-byte Ed25519 identity signing public key
+    identity_dh_key: bytes           # peer 32-byte X25519 identity DH public key
+    signed_prekey_id: str            # peer signed-prekey id
+    signed_prekey_pub: bytes         # peer 32-byte X25519 signed-prekey public key
+    signed_prekey_expires_at: str    # peer signed-prekey expiry (UTC string)
+    bundle_signature: bytes          # peer 64-byte Ed25519 signature over bundle fields
+    one_time_prekey_id: str | None = None      # peer claimed one-time-prekey id (if any)
+    one_time_prekey_pub: bytes | None = None   # peer claimed 32-byte X25519 OPK public key
+
+
+@dataclass(frozen=True)
+class ClaimBundleResult:
+    is_success: bool
+    message: str
+    bundle: ClaimedPreKeyBundle | None = None
+
+
 class DevicesAPI(BaseAPI):
 
     def register_prekey_bundle(
@@ -139,6 +164,44 @@ class DevicesAPI(BaseAPI):
         except json.JSONDecodeError: return _R(False, "Server returned malformed response.")
 
 
+    def claim_prekey_bundle(
+        self,
+        access_token: str,
+        target_username: str,
+    ) -> ClaimBundleResult:
+        req = request.Request(
+            url=f"{self._base_url}/users/{target_username}/prekey-bundle",
+            headers=self._auth_headers(access_token),
+            method="POST",
+        )
+        try:
+            with request.urlopen(req, timeout=self._timeout_seconds) as resp:
+                raw = resp.read().decode("utf-8")
+                data = json.loads(raw) if raw else {}
+                if not isinstance(data, dict):
+                    return ClaimBundleResult(False, "Unexpected claim response.")
+                spk = data.get("signed_prekey", {})
+                opk = data.get("one_time_prekey")
+                bundle = ClaimedPreKeyBundle(
+                    username=data["username"],
+                    device_id=data["device_id"],
+                    identity_signing_key=_from_b64(data["identity_signing_key"]),
+                    identity_dh_key=_from_b64(data["identity_dh_key"]),
+                    signed_prekey_id=spk["id"],
+                    signed_prekey_pub=_from_b64(spk["public_key"]),
+                    signed_prekey_expires_at=spk["expires_at"],
+                    bundle_signature=_from_b64(data["bundle_signature"]),
+                    one_time_prekey_id=opk["id"] if opk else None,
+                    one_time_prekey_pub=_from_b64(opk["public_key"]) if opk else None,
+                )
+                return ClaimBundleResult(True, "Bundle claimed.", bundle)
+        except error.HTTPError as e:
+            return ClaimBundleResult(False, self._parse_error(e))
+        except (error.URLError, TimeoutError):
+            return ClaimBundleResult(False, "Cannot connect to server.")
+        except json.JSONDecodeError:
+            return ClaimBundleResult(False, "Server returned malformed response.")
+
     def _auth_headers(self, token: str) -> dict[str, str]:
         return {"Content-Type": "application/json", "Authorization": f"Bearer {token}"}
 
@@ -154,6 +217,10 @@ class DevicesAPI(BaseAPI):
 
 def _b64(raw: bytes) -> str:
     return base64.b64encode(raw).decode("ascii")
+
+
+def _from_b64(s: str) -> bytes:
+    return base64.b64decode(s)
 
 
 def _format_utc(dt: datetime) -> str:
