@@ -79,6 +79,29 @@ class RegisterDeviceTests(unittest.TestCase):
         self.assertEqual(sign_kwargs["identity_dh_pub"], b"\xbb" * 32)
 
 
+class HasLocalPrekeyBundleTests(unittest.TestCase):
+    def test_returns_true_when_identity_and_current_spk_exist(self) -> None:
+        svc, ids, pks, _api = _make_service()
+        ids.get.return_value = _IDENTITY
+        pks.get_current_signed_prekey.return_value = object()
+
+        self.assertTrue(svc.has_local_prekey_bundle("alice"))
+
+    def test_returns_false_when_identity_missing(self) -> None:
+        svc, ids, pks, _api = _make_service()
+        ids.get.return_value = None
+
+        self.assertFalse(svc.has_local_prekey_bundle("alice"))
+        pks.get_current_signed_prekey.assert_not_called()
+
+    def test_returns_false_when_current_spk_missing(self) -> None:
+        svc, ids, pks, _api = _make_service()
+        ids.get.return_value = _IDENTITY
+        pks.get_current_signed_prekey.return_value = None
+
+        self.assertFalse(svc.has_local_prekey_bundle("alice"))
+
+
 class RotateSignedPreKeyTests(unittest.TestCase):
     @patch("services.prekey_service.sign_prekey_bundle", return_value=b"\x00" * 64)
     @patch("services.prekey_service.generate_x25519_keypair", return_value=(b"\xaa" * 32, b"\xbb" * 32))

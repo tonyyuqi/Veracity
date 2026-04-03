@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import Index, Integer, LargeBinary, String, UniqueConstraint, text
+from sqlalchemy import Index, Integer, LargeBinary, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -88,3 +88,10 @@ class PeerIdentityRow(DatabaseBase):
     first_seen_at: Mapped[datetime] = mapped_column(
         default=lambda: datetime.now(timezone.utc),
     )
+
+
+class AnyMessageRow(DatabaseBase):
+    __tablename__ = "any_messages"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    username: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    any_message: Mapped[str] = mapped_column(Text, nullable=False)

@@ -177,9 +177,8 @@ class MainWindowChatView(QWidget):
         self.timeline_layout.addWidget(row)
 
     def add_message(self, msg: AnyMessage, is_outgoing: bool) -> None:
-        payload = msg.data_payload if isinstance(msg.data_payload, dict) else {}
-        message_text = str(payload.get("text", ""))
-        message_id = str(payload.get("message_id", ""))
+        message_text = str(msg.data_payload or "")
+        message_id = msg.message_id
         status = "Read" if msg.is_seen else "Sent"
 
         bubble = QLabel(message_text)

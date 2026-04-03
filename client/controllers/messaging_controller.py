@@ -89,9 +89,9 @@ class MessagingController:
             self._active_search_filter_text = filter_text
         recent_contacts_usernames = self.messaging_service.get_recent_contact_usernames(self._active_search_filter_text)
         self.main_window.set_recent_chat_list_contacts(
-            recent_contacts_usernames,
+            list(recent_contacts_usernames),
             self._selected_contact_username,
-            self.messaging_service.get_contacts_unread_counts(recent_contacts_usernames),
+            self.messaging_service.get_contacts_unread_counts(list(recent_contacts_usernames)),
         )
 
     def handle_search_changed(self, filter_text: str) -> None:
@@ -111,11 +111,14 @@ class MessagingController:
             return
         self.open_chat_with_contact(new_contact_username)
 
-    def open_chat_with_contact(self, contact_username: str) -> None:
-        if self.main_window is None or not contact_username:
+    def open_chat_with_contact(self, username: str) -> None:
+        if self.main_window is None or not username:
             return
-        self.messaging_service.create_recent_chat_for_contact_if_not_exists(contact_username)
-        self._selected_contact_username = contact_username
+        normalized_username = username.strip()
+        if not normalized_username:
+            return
+        self.messaging_service.add_temporary_recent_chat(normalized_username)
+        self._selected_contact_username = normalized_username
         self._refresh_recent_contact_list()
         self.main_window.show_messages_section()
         self._load_selected_contact_chat()

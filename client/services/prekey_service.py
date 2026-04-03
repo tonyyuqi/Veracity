@@ -35,6 +35,12 @@ class PrekeyService:
         self._prekey_store = prekey_store or PreKeyStore()
         self._devices_api = devices_api or DevicesAPI()
 
+    def has_local_prekey_bundle(self, username: str) -> bool:
+        identity = self._identity_store.get(username)
+        if identity is None:
+            return False
+        return self._prekey_store.get_current_signed_prekey(username) is not None
+
     def register_device(
         self, username: str, access_token: str, opk_count: int = _DEFAULT_OPK_COUNT,
     ) -> RegisterBundleResult:

@@ -1,21 +1,41 @@
 from datetime import datetime
 from typing import Callable
+from uuid import uuid4
 
 from configs import Configs
 from models.any_message import AnyMessage, AnyMessageType
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from protocol.messaging_protocol import MessagingProtocol
+from storage.any_message_store import AnyMessageStore
 
 
 class MessagingService:
-    def __init__(self, logged_in_username: str = "", protocol: MessagingProtocol = None) -> None:
+    def __init__(
+        self,
+        logged_in_username: str = "",
+        protocol: MessagingProtocol = None,
+        any_message_store: AnyMessageStore | None = None,
+    ) -> None:
         self._logged_in_username = logged_in_username
         self._protocol = protocol or MessagingProtocol(logged_in_username)
+        self._any_message_store = any_message_store or AnyMessageStore()
+        self._recent_contact_usernames: set[str] = set()
+        self._protocol.subscribe_to_incoming_messages(self._save_incoming_message_to_local_database)
 
     # MARK: controller layer query interfaces
 
-    def get_recent_contact_usernames(self, filter_text: str = "") -> list[str]:
-        return self._protocol.get_contact_usernames(filter_text)
+    def retrieve_all_recent_contact_usernames(self) -> None:
+        self._recent_contact_usernames = set(self._any_message_store.all_recent_contact_usernames(self._logged_in_username))
+
+    def get_recent_contact_usernames(self, filter_text: str = "") -> set[str]:
+        if not filter_text:
+            return set(self._recent_contact_usernames)
+        else:
+            return {
+                username
+                for username in self._recent_contact_usernames
+                if filter_text.lower() in username.lower()
+            }
 
     def get_contacts_unread_counts(self, contact_usernames: list[str]) -> dict[str, int]:
         if not contact_usernames:
@@ -23,39 +43,55 @@ class MessagingService:
         return self._protocol.get_contacts_unread_counts(contact_usernames)
 
     def has_recent_chat(self, username: str) -> bool:
-        return self._protocol.has_contact(username)
+        return username.strip() in self._recent_contact_usernames
 
     def can_send_message(self, message_text: str) -> bool:
         return bool(message_text) and not message_text.isspace()
 
-    def get_contact_last_seen_at(self, contact_username: str) -> datetime:
-        # TODO: fetch selected contact last-seen datetime from local database AND server
-        if not contact_username:
-            return datetime.now()
+    def get_contact_last_seen_at(self, username: str) -> datetime:
+        # TODO: fetch selected contact last-seen datetime from local database OR server [further discussion required]
         return datetime.now()
 
-    def get_contact_chat_items(self, contact_username: str) -> list[AnyMessage]:
-        if not contact_username:
+    def get_contact_chat_items(self, username: str) -> list[AnyMessage]:
+        if not username or username.isspace():
             return []
-        messages = self._protocol.get_chat_messages(contact_username)
+        normalized_username = username.strip()
+        all_messages = self._any_message_store.all_messages(self._logged_in_username)
+        messages = [
+            message for message in all_messages
+            if message.sender == normalized_username or message.receiver == normalized_username
+        ]
+        messages.sort(key=lambda message: message.sent_at)
         return self._build_chat_items_with_timestamps(messages)
 
-    def get_self_destruct_timer_option_for_contact(self, contact_username: str) -> MessageDestructTimerOption:
-        if not contact_username:
-            return MessageDestructTimerOption.OFF
-        return self._protocol.get_destruct_timer_option(contact_username)
-
-    def create_recent_chat_for_contact_if_not_exists(self, username: str) -> None:
+    def get_self_destruct_timer_option_for_contact(self, username: str) -> MessageDestructTimerOption:
         if not username:
-            return
-        self._protocol.create_recent_chat_for_contact_if_not_exists(username)
+            return MessageDestructTimerOption.OFF
+        return self._protocol.get_destruct_timer_option(username)
 
     # MARK: controller layer command interfaces
 
     def send_message_to_contact(self, contact_username: str, message_text: str) -> None:
         if not contact_username or not self.can_send_message(message_text):
             return
-        self._protocol.send_message(contact_username, message_text)
+        normalized_username = contact_username.strip()
+        message = AnyMessage(
+            type=AnyMessageType.MESSAGE,
+            sender=self._logged_in_username,
+            sent_at=datetime.now(),
+            receiver=normalized_username,
+            seq=0,
+            message_id=str(uuid4()),
+            data_payload=message_text,
+        )
+        self._any_message_store.save_message(self._logged_in_username, message)
+        self._protocol.send_message(normalized_username, message)
+
+    def add_temporary_recent_chat(self, username: str) -> None:
+        normalized_username = username.strip()
+        if not normalized_username or normalized_username in self._recent_contact_usernames:
+            return
+        self._recent_contact_usernames.add(normalized_username)
 
     def set_self_destruct_timer_option_for_contact(
         self, contact_username: str, selected_option: MessageDestructTimerOption
@@ -66,6 +102,14 @@ class MessagingService:
 
     def start_receiving_incoming_messages(self) -> None:
         self._protocol.start_receiving()
+
+    def _save_incoming_message_to_local_database(self, username: str, message: AnyMessage) -> None:
+        normalized_username = username.strip()
+        if not normalized_username:
+            return
+        self._any_message_store.save_message(self._logged_in_username, message)
+        self._recent_contact_usernames.add(normalized_username)
+
 
     # MARK: controller layer callback registration
 
@@ -89,11 +133,11 @@ class MessagingService:
 
             if previous_sent_at is None:
                 chat_items.append(AnyMessage(
-                    type=AnyMessageType.TIMESTAMP, sent_from="", sent_at=current_sent_at, receiver="", seq=0,
+                    type=AnyMessageType.TIMESTAMP, sender="", sent_at=current_sent_at, receiver="", seq=0,
                 ))
             elif current_sent_at - previous_sent_at >= Configs.CHAT_TIMESTAMP_INSERTION_THRESHOLD:
                 chat_items.append(AnyMessage(
-                    type=AnyMessageType.TIMESTAMP, sent_from="", sent_at=current_sent_at, receiver="", seq=0,
+                    type=AnyMessageType.TIMESTAMP, sender="", sent_at=current_sent_at, receiver="", seq=0,
                 ))
 
             chat_items.append(message)

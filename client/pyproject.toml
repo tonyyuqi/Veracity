@@ -10,6 +10,7 @@ dependencies = [
     "pyside6>=6.10.2",
     "qrcode[pil]>=8.2",
     "sqlalchemy>=2.0.48",
+    "websocket-client>=1.8.0",
 ]
 
 [dependency-groups]

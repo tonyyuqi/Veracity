@@ -95,6 +95,11 @@ class AuthController:
         self.otp_window.display_auth_result(is_success, message)
         if not is_success:
             return
+        is_prekey_ready, prekey_message = self.auth_service.ensure_device_prekey_bundle_registered()
+        logger.info("Prekey bundle ensure result: ready=%s message=%s", is_prekey_ready, prekey_message)
+        if not is_prekey_ready:
+            self.otp_window.display_auth_result(False, prekey_message)
+            return
         logger.info("Login succeeded for user: %s", self.auth_service.logged_in_username)
         self._pending_username = ""
         self._pending_password = ""
