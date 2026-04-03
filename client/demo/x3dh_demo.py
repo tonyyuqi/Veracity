@@ -215,6 +215,37 @@ def main() -> None:
         print(f"SUCCESS: Both shared keys match! Shared Key = {alice_side_shared_key.hex()}")
     else:
         print("FAILURE: Shared keys DO NOT match!")
+        sys.exit(1)
+
+    # MARK: 8. Encrypted messaging demo using the shared key
+    from crypto.message_cipher import MessageCipher
+
+    conversation_id = f"{alice_dev['device_id']}:{bob_dev['device_id']}"
+    alice_cipher = MessageCipher(alice_side_shared_key, conversation_id=conversation_id)
+    bob_cipher = MessageCipher(bob_side_shared_key, conversation_id=conversation_id)
+
+    print()
+
+    # MARK: 9. Encrypted messaging demo
+    print("Encrypted Messaging Demo")
+
+    bob_message = "Hey Alice, are you free tonight?"
+    sealed = bob_cipher.encrypt(bob_message)
+    print(f"  Bob   encrypts : {bob_message!r}")
+    print(f"  Ciphertext     : {sealed[:48]}…")
+    decrypted = alice_cipher.decrypt(sealed)
+    print(f"  Alice decrypts : {decrypted!r}")
+    assert decrypted == bob_message
+
+    alice_reply = "Sure! Let's meet at 7pm."
+    sealed_reply = alice_cipher.encrypt(alice_reply)
+    print(f"  Alice encrypts : {alice_reply!r}")
+    print(f"  Ciphertext     : {sealed_reply[:48]}…")
+    decrypted_reply = bob_cipher.decrypt(sealed_reply)
+    print(f"  Bob   decrypts : {decrypted_reply!r}")
+    assert decrypted_reply == alice_reply
+
+    print("\nSUCCESS: End-to-end encrypted messaging works!")
 
 
 if __name__ == "__main__":
