@@ -2,6 +2,7 @@
 requirements/
 design_choice.txt
 client/mock_data/
+formal/tla/Alloy.app/
 
 *.db
 *.db-wal

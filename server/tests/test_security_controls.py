@@ -13,6 +13,7 @@ from conftest import (
 from database import get_session
 from models import Device, OneTimePrekey, User
 from services import devices as devices_service
+from services.auth.rate_limit import register_rate_limiter
 
 
 def _register(client, username: str, password: str = "Password1!"):
@@ -170,3 +171,35 @@ def test_registration_is_rate_limited(client):
     assert statuses == [201] * attempts
     assert blocked.status_code == 429
     assert blocked.json() == {"detail": "Too many attempts"}
+
+
+def test_registration_rate_limit_resets_after_window_elapses(client, monkeypatch):
+    now = {"value": float(FIXED_TIMESTAMP)}
+    attempts = cfg.auth.register_rate_limit_attempts
+
+    monkeypatch.setattr(register_rate_limiter, "_now", lambda: now["value"])
+
+    for index in range(attempts):
+        response = _register(
+            client,
+            username=f"rate_reset_user_{index}",
+            password="Password1!",
+        )
+        assert response.status_code == 201
+
+    blocked = _register(
+        client,
+        username=f"rate_reset_user_{attempts}",
+        password="Password1!",
+    )
+    assert blocked.status_code == 429
+    assert blocked.json() == {"detail": "Too many attempts"}
+
+    now["value"] += cfg.auth.register_rate_limit_window_seconds + 1
+
+    recovered = _register(
+        client,
+        username=f"rate_reset_user_{attempts + 1}",
+        password="Password1!",
+    )
+    assert recovered.status_code == 201
