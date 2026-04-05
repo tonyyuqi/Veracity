@@ -95,13 +95,13 @@ class MessagingProtocol:
 
     # MARK: service layer interfaces
 
-    def send_message(self, username: str, chat_message: ChatMessageEnvelope) -> None:
-        self.send_envelope(username, chat_message)
+    def send_message(self, username: str, chat_message: ChatMessageEnvelope) -> bool:
+        return self.send_envelope(username, chat_message)
 
-    def send_destruct_timer_update(self, username: str, new_destruct_timer: DestructTimerUpdateEnvelope) -> None:
-        self.send_envelope(username, new_destruct_timer)
+    def send_destruct_timer_update(self, username: str, new_destruct_timer: DestructTimerUpdateEnvelope) -> bool:
+        return self.send_envelope(username, new_destruct_timer)
 
-    def send_envelope(self, username: str, envelope: StorageRequiredEnvelope) -> None:
+    def send_envelope(self, username: str, envelope: StorageRequiredEnvelope) -> bool:
         raw_envelope = self._envelope_protocol.serialize_envelope(envelope)
         session = self._x3dh_protocol.ensure_outbound_session(username)
         sealed_envelope = MessageCipher(
@@ -109,7 +109,7 @@ class MessagingProtocol:
             conversation_id=self._conversation_protocol.conversation_id(username),
         ).encrypt(raw_envelope)
         packet = self._serialize_packet(session, sealed_envelope)
-        self._api.send_packet_to_contact(username, packet)
+        return self._api.send_packet_to_contact(username, packet)
 
     def start_receiving_from_server(self) -> None:
         self._api.start_receiving_from_server()

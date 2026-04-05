@@ -36,12 +36,12 @@ class MessagingAPI(BaseAPI):
     def create_recent_chat_for_contact_if_not_exists(self, username: str) -> None:
         pass
 
-    def send_packet_to_contact(self, username: str, packet_content: str) -> None:
+    def send_packet_to_contact(self, username: str, packet_content: str) -> bool:
         if not self._logged_in_username:
-            return
+            return False
         access_token = self._access_token_store.get_access_token(self._logged_in_username)
         if not access_token:
-            return
+            return False
 
         payload = json.dumps({
             "sender": username.strip(),
@@ -58,9 +58,9 @@ class MessagingAPI(BaseAPI):
         )
         try:
             with request.urlopen(send_request, timeout=self._timeout_seconds):
-                return
+                return True
         except (error.HTTPError, error.URLError, TimeoutError):
-            return
+            return False
 
     def subscribe_incoming_packet_callback(self, callback: Callable[[str, str], None]) -> None:
         if callback in self._incoming_packet_callbacks:

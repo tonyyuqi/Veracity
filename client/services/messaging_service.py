@@ -97,12 +97,12 @@ class MessagingService:
 
     # MARK: controller layer command interfaces
 
-    def send_message_to_contact(self, contact_username: str, message_text: str) -> None:
+    def send_message_to_contact(self, contact_username: str, message_text: str) -> bool:
         if not contact_username or not self.can_send_message(message_text):
-            return
+            return False
         normalized_username = contact_username.strip()
         if not normalized_username:
-            return
+            return False
         sent_at = datetime.now()
         ttl, expire_at = self._build_message_expiration(normalized_username, sent_at)
         message = ChatMessageEnvelope(
@@ -115,12 +115,13 @@ class MessagingService:
             expire_at=expire_at,
             is_seen=False,
         )
-        self._envelope_store.save_envelope(self._logged_in_username, message)
-        self._recent_contact_store.upsert_recent_contact(self._logged_in_username, normalized_username)
-        self._recent_contact_usernames.add(normalized_username)
         if normalized_username == self._logged_in_username:
-            return
-        self._messaging_protocol.send_message(normalized_username, message)
+            self._save_local_outgoing_message(normalized_username, message)
+            return True
+        if not self._messaging_protocol.send_message(normalized_username, message):
+            return False
+        self._save_local_outgoing_message(normalized_username, message)
+        return True
 
     def add_temporary_recent_chat(self, username: str) -> None:
         normalized_username = username.strip()
@@ -209,6 +210,11 @@ class MessagingService:
 
     def _persist_incoming_envelope(self, envelope: StorageRequiredEnvelope) -> None:
         self._envelope_store.save_envelope(self._logged_in_username, envelope)
+
+    def _save_local_outgoing_message(self, contact_username: str, message: ChatMessageEnvelope) -> None:
+        self._envelope_store.save_envelope(self._logged_in_username, message)
+        self._recent_contact_store.upsert_recent_contact(self._logged_in_username, contact_username)
+        self._recent_contact_usernames.add(contact_username)
 
     def _refresh_recent_contact(self, username: str) -> None:
         self._recent_contact_store.upsert_recent_contact(self._logged_in_username, username)

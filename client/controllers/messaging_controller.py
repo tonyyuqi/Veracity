@@ -179,7 +179,8 @@ class MessagingController(QObject):
         message_text = self.main_window.get_message_input_text()
         if not self.messaging_service.can_send_message(message_text):
             return
-        self.messaging_service.send_message_to_contact(self._selected_contact_username, message_text)
+        if not self.messaging_service.send_message_to_contact(self._selected_contact_username, message_text):
+            return
         self.main_window.clear_message_input()
         self._load_selected_contact_chat()
 
