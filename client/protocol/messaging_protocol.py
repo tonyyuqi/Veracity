@@ -1,9 +1,27 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
 from typing import Callable
 
+from crypto.message_cipher import MessageCipher
 from models.envelope import ChatMessageEnvelope
 from models.message_destruct_timer_option import MessageDestructTimerOption
+from network.devices_api import DevicesAPI
 from network.messaging_api import MessagingAPI
+from protocol.conversation_protocol import ConversationProtocol
 from protocol.envelope_protocol import EnvelopeProtocol
+from protocol.messaging_packet_protocol import MessagePacket, MessagingPacketProtocol, X3DHInitPacket
+from protocol.x3dh_protocol import X3DHOutboundSession, X3DHProtocol
+from storage.access_token_store import AccessTokenStore
+from storage.identity_key_store import IdentityKeyStore
+from storage.prekey_store import PreKeyStore
+from storage.session_key_store import SessionKeyStore
+
+
+@dataclass(frozen=True, slots=True)
+class InboundPacket:
+    shared_key: bytes
+    sealed_message: str
 
 
 class MessagingProtocol:
@@ -16,12 +34,30 @@ class MessagingProtocol:
     def __init__(
             self,
             logged_in_username: str,
+            conversation_protocol: ConversationProtocol | None = None,
             envelope_protocol: EnvelopeProtocol | None = None,
-            messaging_api: MessagingAPI | None = None
+            messaging_api: MessagingAPI | None = None,
+            x3dh_packet_protocol: MessagingPacketProtocol | None = None,
+            x3dh_protocol: X3DHProtocol | None = None,
+            devices_api: DevicesAPI | None = None,
+            identity_store: IdentityKeyStore | None = None,
+            prekey_store: PreKeyStore | None = None,
+            session_key_store: SessionKeyStore | None = None,
+            access_token_store: AccessTokenStore | None = None,
     ) -> None:
         self._logged_in_username = logged_in_username
+        self._conversation_protocol = conversation_protocol or ConversationProtocol(logged_in_username)
         self._envelope_protocol = envelope_protocol or EnvelopeProtocol()
         self._api = messaging_api or MessagingAPI(logged_in_username=logged_in_username)
+        self._network_packet_protocol = x3dh_packet_protocol or MessagingPacketProtocol()
+        self._x3dh_protocol = x3dh_protocol or X3DHProtocol(
+            logged_in_username=logged_in_username,
+            devices_api=devices_api or DevicesAPI(),
+            identity_store=identity_store or IdentityKeyStore(),
+            prekey_store=prekey_store or PreKeyStore(),
+            session_key_store=session_key_store or SessionKeyStore(),
+            access_token_store=access_token_store or AccessTokenStore(),
+        )
 
         self._destruct_timer_option_by_username: dict[str, MessageDestructTimerOption] = {}
 
@@ -67,9 +103,15 @@ class MessagingProtocol:
 
     # MARK: service layer interfaces
 
-    def send_message(self, contact_username: str, chat_message: ChatMessageEnvelope) -> None:
-        # TODO: encryption
-        self._api.send_packet_to_contact(contact_username, self._envelope_protocol.serialize_envelope(chat_message))
+    def send_message(self, username: str, chat_message: ChatMessageEnvelope) -> None:
+        raw_envelope = self._envelope_protocol.serialize_envelope(chat_message)
+        session = self._x3dh_protocol.ensure_outbound_session(username)
+        sealed_envelope = MessageCipher(
+            session.shared_key,
+            conversation_id=self._conversation_protocol.conversation_id(username),
+        ).encrypt(raw_envelope)
+        packet = self._serialize_packet(session, sealed_envelope)
+        self._api.send_packet_to_contact(username, packet)
 
     def set_destruct_timer_option(self, username: str, option: MessageDestructTimerOption) -> bool:
         current_option = self._destruct_timer_option_by_username.get(username, MessageDestructTimerOption.OFF)
@@ -99,8 +141,17 @@ class MessagingProtocol:
     # MARK: network layer event handlers
 
     def _on_network_message_received(self, username: str, raw: str) -> None:
-        # TODO: decryption
-        chat_message = self._envelope_protocol.deserialize_envelope(raw)
+        packet = self._network_packet_protocol.deserialize_packet(raw)
+        if packet is None:
+            return
+        inbound_packet = self._resolve_incoming_packet(username, packet)
+        if inbound_packet is None:
+            return
+        raw_envelope = MessageCipher(
+            inbound_packet.shared_key,
+            conversation_id=self._conversation_protocol.conversation_id(username),
+        ).decrypt(inbound_packet.sealed_message)
+        chat_message = self._envelope_protocol.deserialize_envelope(raw_envelope)
         if isinstance(chat_message, ChatMessageEnvelope):
             for callback in list(self._incoming_message_callbacks):
                 callback(username, chat_message)
@@ -114,3 +165,27 @@ class MessagingProtocol:
         self._destruct_timer_option_by_username[username] = option
         for callback in list(self._destruct_timer_callbacks):
             callback(username, option)
+
+    def _serialize_packet(self, session: X3DHOutboundSession, sealed_message: str) -> str:
+        if session.init_packet_metadata is None:
+            return self._network_packet_protocol.serialize_message_packet(MessagePacket(sealed_message=sealed_message))
+        return self._network_packet_protocol.serialize_x3dh_init_packet(
+            X3DHInitPacket(
+                ik_pub_initiator=session.init_packet_metadata.ik_pub_initiator,
+                ek_pub=session.init_packet_metadata.ek_pub,
+                spk_id=session.init_packet_metadata.spk_id,
+                opk_id=session.init_packet_metadata.opk_id,
+                sealed_message=sealed_message,
+            )
+        )
+
+    def _resolve_incoming_packet(self, username: str, packet: MessagePacket | X3DHInitPacket) -> InboundPacket | None:
+        if isinstance(packet, MessagePacket):
+            shared_key = self._x3dh_protocol.get_shared_key(username)
+            if shared_key is None:
+                return None
+            return InboundPacket(shared_key=shared_key, sealed_message=packet.sealed_message)
+        if isinstance(packet, X3DHInitPacket):
+            shared_key = self._x3dh_protocol.establish_inbound_session(username, packet)
+            return InboundPacket(shared_key=shared_key, sealed_message=packet.sealed_message)
+        raise TypeError(f"Unsupported packet type: {type(packet)!r}")

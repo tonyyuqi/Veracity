@@ -77,6 +77,17 @@ class OneTimePreKeyRow(DatabaseBase):
     )
 
 
+class SessionSharedKeyRow(DatabaseBase):
+    __tablename__ = "session_shared_keys"
+
+    username: Mapped[str] = mapped_column(String, primary_key=True)
+    peer_username: Mapped[str] = mapped_column(String, primary_key=True)
+    shared_key_sealed: Mapped[str] = mapped_column(String, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+
 class PeerIdentityRow(DatabaseBase):
     __tablename__ = "peer_identities"
 
