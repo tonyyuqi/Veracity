@@ -10,7 +10,7 @@ from network.devices_api import DevicesAPI
 from network.messaging_api import MessagingAPI
 from protocol.conversation_protocol import ConversationProtocol
 from protocol.envelope_protocol import EnvelopeProtocol
-from protocol.messaging_packet_protocol import MessagePacket, MessagingPacketProtocol, X3DHInitPacket
+from protocol.messaging_packet_protocol import MessagePacket, MessageWithX3DHInitPacket, MessagingPacketProtocol
 from protocol.x3dh_protocol import X3DHOutboundSession, X3DHProtocol
 from storage.access_token_store import AccessTokenStore
 from storage.identity_key_store import IdentityKeyStore
@@ -170,22 +170,22 @@ class MessagingProtocol:
         if session.init_packet_metadata is None:
             return self._network_packet_protocol.serialize_message_packet(MessagePacket(sealed_message=sealed_message))
         return self._network_packet_protocol.serialize_x3dh_init_packet(
-            X3DHInitPacket(
+            MessageWithX3DHInitPacket(
                 ik_pub_initiator=session.init_packet_metadata.ik_pub_initiator,
-                ek_pub=session.init_packet_metadata.ek_pub,
-                spk_id=session.init_packet_metadata.spk_id,
-                opk_id=session.init_packet_metadata.opk_id,
+                ek_pub_initiator=session.init_packet_metadata.ek_pub_initiator,
+                spk_id_responder=session.init_packet_metadata.spk_id_responder,
+                opk_id_responder=session.init_packet_metadata.opk_id_responder,
                 sealed_message=sealed_message,
             )
         )
 
-    def _resolve_incoming_packet(self, username: str, packet: MessagePacket | X3DHInitPacket) -> InboundPacket | None:
+    def _resolve_incoming_packet(self, username: str, packet: MessagePacket) -> InboundPacket | None:
+        if isinstance(packet, MessageWithX3DHInitPacket):
+            shared_key = self._x3dh_protocol.establish_inbound_session(username, packet)
+            return InboundPacket(shared_key=shared_key, sealed_message=packet.sealed_message)
         if isinstance(packet, MessagePacket):
             shared_key = self._x3dh_protocol.get_shared_key(username)
             if shared_key is None:
                 return None
-            return InboundPacket(shared_key=shared_key, sealed_message=packet.sealed_message)
-        if isinstance(packet, X3DHInitPacket):
-            shared_key = self._x3dh_protocol.establish_inbound_session(username, packet)
             return InboundPacket(shared_key=shared_key, sealed_message=packet.sealed_message)
         raise TypeError(f"Unsupported packet type: {type(packet)!r}")

@@ -7,7 +7,7 @@ from datetime import datetime
 from crypto.x3dh_key_agreement import x3dh_initiate, x3dh_respond
 from crypto.x3dh_keys import verify_prekey_bundle
 from network.devices_api import DevicesAPI
-from protocol.messaging_packet_protocol import X3DHInitPacket
+from protocol.messaging_packet_protocol import MessageWithX3DHInitPacket
 from storage.access_token_store import AccessTokenStore
 from storage.identity_key_store import IdentityKeyStore
 from storage.prekey_store import PreKeyStore
@@ -17,7 +17,7 @@ from storage.session_key_store import SessionKeyStore
 @dataclass(frozen=True, slots=True)
 class X3DHOutboundSession:
     shared_key: bytes
-    init_packet_metadata: X3DHInitPacket | None = None
+    init_packet_metadata: MessageWithX3DHInitPacket | None = None
 
 
 class X3DHProtocol:
@@ -73,24 +73,30 @@ class X3DHProtocol:
         self._session_key_store.save_shared_key(self._logged_in_username, username, init.shared_key)
         return X3DHOutboundSession(
             shared_key=init.shared_key,
-            init_packet_metadata=X3DHInitPacket(
-                ik_pub_initiator=base64.b64encode(identity.dh_pub).decode("ascii"),
-                ek_pub=base64.b64encode(init.ephemeral_pub).decode("ascii"),
-                spk_id=bundle.signed_prekey_id,
-                opk_id=bundle.one_time_prekey_id,
+            init_packet_metadata=MessageWithX3DHInitPacket(
                 sealed_message="",
+                ik_pub_initiator=base64.b64encode(identity.dh_pub).decode("ascii"),
+                ek_pub_initiator=base64.b64encode(init.ephemeral_pub).decode("ascii"),
+                spk_id_responder=bundle.signed_prekey_id,
+                opk_id_responder=bundle.one_time_prekey_id,
             ),
         )
 
-    def establish_inbound_session(self, username: str, packet: X3DHInitPacket) -> bytes:
+    def establish_inbound_session(self, username: str, packet: MessageWithX3DHInitPacket) -> bytes:
         identity = self._require_identity_keys()
-        spk_priv = self._prekey_store.get_signed_prekey_private(self._logged_in_username, packet.spk_id)
-        opk_priv = self._prekey_store.consume_onetime_prekey(self._logged_in_username, packet.opk_id) if packet.opk_id else None
+        spk_priv = self._prekey_store.get_signed_prekey_private(
+            self._logged_in_username, packet.spk_id_responder,
+        )
+        opk_priv = (
+            self._prekey_store.consume_onetime_prekey(self._logged_in_username, packet.opk_id_responder)
+            if packet.opk_id_responder
+            else None
+        )
         shared_key = x3dh_respond(
             ik_priv_responder=identity.dh_priv,
             spk_priv_responder=spk_priv,
             ik_pub_initiator=base64.b64decode(packet.ik_pub_initiator),
-            ek_pub_initiator=base64.b64decode(packet.ek_pub),
+            ek_pub_initiator=base64.b64decode(packet.ek_pub_initiator),
             opk_priv_responder=opk_priv,
         )
         self._session_key_store.save_shared_key(self._logged_in_username, username, shared_key)
