@@ -4,8 +4,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from crypto.message_cipher import MessageCipher
-from models.envelope import ChatMessageEnvelope
-from models.message_destruct_timer_option import MessageDestructTimerOption
+from models.envelope import ChatMessageEnvelope, DestructTimerUpdateEnvelope, StorageRequiredEnvelope
 from network.devices_api import DevicesAPI
 from network.messaging_api import MessagingAPI
 from protocol.conversation_protocol import ConversationProtocol
@@ -59,15 +58,11 @@ class MessagingProtocol:
             access_token_store=access_token_store or AccessTokenStore(),
         )
 
-        self._destruct_timer_option_by_username: dict[str, MessageDestructTimerOption] = {}
-
         self._incoming_message_callbacks: list[Callable[[str, ChatMessageEnvelope], None]] = []
+        self._incoming_destruct_timer_update_callbacks: list[Callable[[str, DestructTimerUpdateEnvelope], None]] = []
         self._message_status_callbacks: list[Callable[[str, str], None]] = []
-        self._destruct_timer_callbacks: list[Callable[[str, MessageDestructTimerOption], None]] = []
-
-        self._api.subscribe_incoming_message_callback(self._on_network_message_received)
+        self._api.subscribe_incoming_packet_callback(self._on_network_packet_received)
         self._api.subscribe_message_status_callback(self._on_network_message_status_changed)
-        self._api.subscribe_message_destruct_timer_callback(self._on_network_destruct_timer_updated)
 
     # service layer query interface
 
@@ -95,16 +90,19 @@ class MessagingProtocol:
     def get_friend_requests(self) -> list[str]:
         return self._api.request_friend_requests_from_server()
 
-    def get_destruct_timer_option(self, username: str) -> MessageDestructTimerOption:
-        return self._destruct_timer_option_by_username.get(username, MessageDestructTimerOption.OFF)
-
     def create_recent_chat_for_contact_if_not_exists(self, username: str) -> None:
         self._api.create_recent_chat_for_contact_if_not_exists(username)
 
     # MARK: service layer interfaces
 
     def send_message(self, username: str, chat_message: ChatMessageEnvelope) -> None:
-        raw_envelope = self._envelope_protocol.serialize_envelope(chat_message)
+        self.send_envelope(username, chat_message)
+
+    def send_destruct_timer_update(self, username: str, new_destruct_timer: DestructTimerUpdateEnvelope) -> None:
+        self.send_envelope(username, new_destruct_timer)
+
+    def send_envelope(self, username: str, envelope: StorageRequiredEnvelope) -> None:
+        raw_envelope = self._envelope_protocol.serialize_envelope(envelope)
         session = self._x3dh_protocol.ensure_outbound_session(username)
         sealed_envelope = MessageCipher(
             session.shared_key,
@@ -113,16 +111,8 @@ class MessagingProtocol:
         packet = self._serialize_packet(session, sealed_envelope)
         self._api.send_packet_to_contact(username, packet)
 
-    def set_destruct_timer_option(self, username: str, option: MessageDestructTimerOption) -> bool:
-        current_option = self._destruct_timer_option_by_username.get(username, MessageDestructTimerOption.OFF)
-        if option == current_option:
-            return False
-        self._destruct_timer_option_by_username[username] = option
-        self._api.request_append_destruct_timer_update_to_contact_on_server(username, option.ttl_seconds)
-        return True
-
-    def start_receiving(self) -> None:
-        self._api.start_receiving_incoming_messages()
+    def start_receiving_from_server(self) -> None:
+        self._api.start_receiving_from_server()
 
     # MARK: service layer callback registration
 
@@ -130,17 +120,17 @@ class MessagingProtocol:
         if callback not in self._incoming_message_callbacks:
             self._incoming_message_callbacks.append(callback)
 
-    def subscribe_to_message_status_changes(self, callback: Callable[[str, str], None]) -> None:
+    def subscribe_to_incoming_destruct_timer_updates(self, callback: Callable[[str, DestructTimerUpdateEnvelope], None]) -> None:
+        if callback not in self._incoming_destruct_timer_update_callbacks:
+            self._incoming_destruct_timer_update_callbacks.append(callback)
+
+    def subscribe_to_incoming_message_status_updates(self, callback: Callable[[str, str], None]) -> None:
         if callback not in self._message_status_callbacks:
             self._message_status_callbacks.append(callback)
 
-    def subscribe_to_destruct_timer_updates(self, callback: Callable[[str, MessageDestructTimerOption], None]) -> None:
-        if callback not in self._destruct_timer_callbacks:
-            self._destruct_timer_callbacks.append(callback)
-
     # MARK: network layer event handlers
 
-    def _on_network_message_received(self, username: str, raw: str) -> None:
+    def _on_network_packet_received(self, username: str, raw: str) -> None:
         packet = self._network_packet_protocol.deserialize_packet(raw)
         if packet is None:
             return
@@ -151,20 +141,24 @@ class MessagingProtocol:
             inbound_packet.shared_key,
             conversation_id=self._conversation_protocol.conversation_id(username),
         ).decrypt(inbound_packet.sealed_message)
-        chat_message = self._envelope_protocol.deserialize_envelope(raw_envelope)
-        if isinstance(chat_message, ChatMessageEnvelope):
-            for callback in list(self._incoming_message_callbacks):
-                callback(username, chat_message)
+
+        envelope = self._envelope_protocol.deserialize_envelope(raw_envelope)
+        if isinstance(envelope, ChatMessageEnvelope):
+            self._notify_incoming_message(username, envelope)
+        if isinstance(envelope, DestructTimerUpdateEnvelope):
+            self._notify_incoming_destruct_timer_update(username, envelope)
 
     def _on_network_message_status_changed(self, message_id: str, status: str) -> None:
         for callback in list(self._message_status_callbacks):
             callback(message_id, status)
 
-    def _on_network_destruct_timer_updated(self, username: str, ttl: int | None) -> None:
-        option = MessageDestructTimerOption(ttl)
-        self._destruct_timer_option_by_username[username] = option
-        for callback in list(self._destruct_timer_callbacks):
-            callback(username, option)
+    def _notify_incoming_message(self, username: str, message: ChatMessageEnvelope) -> None:
+        for callback in list(self._incoming_message_callbacks):
+            callback(username, message)
+
+    def _notify_incoming_destruct_timer_update(self,username: str, timer_update: DestructTimerUpdateEnvelope) -> None:
+        for callback in list(self._incoming_destruct_timer_update_callbacks):
+            callback(username, timer_update)
 
     def _serialize_packet(self, session: X3DHOutboundSession, sealed_message: str) -> str:
         if session.init_packet_metadata is None:

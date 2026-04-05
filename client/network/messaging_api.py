@@ -12,9 +12,8 @@ class MessagingAPI(BaseAPI):
         super().__init__(base_url=base_url, timeout_seconds=timeout_seconds)
         self._logged_in_username = logged_in_username
         self._access_token_store = AccessTokenStore()
-        self._new_message_callbacks: list[Callable[[str, str], None]] = []
+        self._incoming_packet_callbacks: list[Callable[[str, str], None]] = []
         self._message_status_callbacks: list[Callable[[str, str], None]] = []
-        self._message_destruct_timer_callbacks: list[Callable[[str, int | None], None]] = []
         self._packet_stream_client = PacketStreamClient(
             base_url=self._base_url,
             timeout_seconds=self._timeout_seconds,
@@ -63,25 +62,17 @@ class MessagingAPI(BaseAPI):
         except (error.HTTPError, error.URLError, TimeoutError):
             return
 
-    def request_append_destruct_timer_update_to_contact_on_server(self, username: str, ttl: int | None) -> None:
-        pass
-
-    def subscribe_incoming_message_callback(self, callback: Callable[[str, str], None]) -> None:
-        if callback in self._new_message_callbacks:
+    def subscribe_incoming_packet_callback(self, callback: Callable[[str, str], None]) -> None:
+        if callback in self._incoming_packet_callbacks:
             return
-        self._new_message_callbacks.append(callback)
+        self._incoming_packet_callbacks.append(callback)
 
     def subscribe_message_status_callback(self, callback: Callable[[str, str], None]) -> None:
         if callback in self._message_status_callbacks:
             return
         self._message_status_callbacks.append(callback)
 
-    def subscribe_message_destruct_timer_callback(self, callback: Callable[[str, int | None], None]) -> None:
-        if callback in self._message_destruct_timer_callbacks:
-            return
-        self._message_destruct_timer_callbacks.append(callback)
-
-    def start_receiving_incoming_messages(self) -> None:
+    def start_receiving_from_server(self) -> None:
         if not self._logged_in_username:
             return
         self._packet_stream_client.start()
@@ -106,5 +97,5 @@ class MessagingAPI(BaseAPI):
         if not sender_username:
             return
 
-        for callback in list(self._new_message_callbacks):
+        for callback in list(self._incoming_packet_callbacks):
             callback(sender_username, payload)

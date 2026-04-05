@@ -1,6 +1,6 @@
 from gui.main_window_components.chat_view import MainWindowChatView
 from gui.main_window import MainWindow
-from models.envelope import BaseEnvelope, ChatMessageEnvelope, DestructTimerUpdateEnvelope, TimestampEnvelope
+from models.envelope import ChatMessageEnvelope, DestructTimerUpdateEnvelope, TimestampEnvelope
 from services.messaging_service import MessagingService
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from utils.datetime_utils import DatetimeUtils
@@ -30,9 +30,9 @@ class MessagingController:
         self.main_window.bind_send_message(self.handle_send_message)
         self._refresh_recent_contact_list()
         self._load_selected_contact_chat()
-        self.messaging_service.start_receiving_incoming_messages()
+        self.messaging_service.start_receiving_from_server()
 
-    def _refresh_ui_for_incoming_message(self, _username: str, _message: BaseEnvelope) -> None:
+    def _refresh_ui_for_incoming_message(self, _username: str, _message: ChatMessageEnvelope) -> None:
         if self.main_window is None:
             return
         self._refresh_recent_contact_list()
@@ -45,10 +45,11 @@ class MessagingController:
     def _handle_message_destruct_timer_update(self, username: str, option: MessageDestructTimerOption) -> None:
         if self.chat_view is None:
             return
+        self._refresh_recent_contact_list()
         if username != self._selected_contact_username:
-            # Only active-chat UI is updated here; service already handles data updates for all contacts.
             return
         self.chat_view.set_message_destruct_timer_option(option)
+        self._load_selected_contact_chat()
 
     def _load_selected_contact_chat(self) -> None:
         if self.chat_view is None:

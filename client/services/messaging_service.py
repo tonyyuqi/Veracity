@@ -3,7 +3,12 @@ from typing import Callable
 from uuid import uuid4
 
 from configs import Configs
-from models.envelope import BaseEnvelope, ChatMessageEnvelope, TimestampEnvelope, StorageRequiredEnvelope
+from models.envelope import (
+    ChatMessageEnvelope,
+    DestructTimerUpdateEnvelope,
+    TimestampEnvelope,
+    StorageRequiredEnvelope,
+)
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from protocol.messaging_protocol import MessagingProtocol
 from storage.envelope_store import EnvelopeStore
@@ -23,7 +28,12 @@ class MessagingService:
         self._envelope_store = envelope_store or EnvelopeStore()
         self._recent_contact_store = recent_contact_store or RecentContactStore()
         self._recent_contact_usernames: set[str] = set()
-        self._messaging_protocol.subscribe_to_incoming_messages(self._save_incoming_message_to_local_database)
+        self._incoming_message_callbacks: list[Callable[[str, ChatMessageEnvelope], None]] = []
+        self._message_status_callbacks: list[Callable[[str, str], None]] = []
+        self._destruct_timer_update_callbacks: list[Callable[[str, MessageDestructTimerOption], None]] = []
+        self._messaging_protocol.subscribe_to_incoming_messages(self._handle_incoming_message)
+        self._messaging_protocol.subscribe_to_incoming_destruct_timer_updates(self._handle_incoming_destruct_timer_update)
+        self._messaging_protocol.subscribe_to_incoming_message_status_updates(self._handle_incoming_message_status_update)
 
     # MARK: controller layer query interfaces
 
@@ -55,7 +65,7 @@ class MessagingService:
         # TODO: fetch selected contact last-seen datetime from local database OR server [further discussion required]
         return datetime.now()
 
-    def get_contact_chat_items(self, username: str) -> list[BaseEnvelope]:
+    def get_contact_chat_items(self, username: str) -> list[StorageRequiredEnvelope | TimestampEnvelope]:
         if not username or username.isspace():
             return []
         owner_username = self._logged_in_username.strip()
@@ -83,7 +93,7 @@ class MessagingService:
     def get_self_destruct_timer_option_for_contact(self, username: str) -> MessageDestructTimerOption:
         if not username:
             return MessageDestructTimerOption.OFF
-        return self._messaging_protocol.get_destruct_timer_option(username)
+        return self._envelope_store.get_latest_destruct_timer_option(self._logged_in_username, username)
 
     # MARK: controller layer command interfaces
 
@@ -119,35 +129,96 @@ class MessagingService:
     ) -> None:
         if not contact_username:
             return
-        self._messaging_protocol.set_destruct_timer_option(contact_username, selected_option)
-
-    def start_receiving_incoming_messages(self) -> None:
-        self._messaging_protocol.start_receiving()
-
-    def _save_incoming_message_to_local_database(self, username: str, message: ChatMessageEnvelope) -> None:
-        normalized_username = username.strip()
+        normalized_username = contact_username.strip()
         if not normalized_username:
             return
-        self._envelope_store.save_envelope(self._logged_in_username, message)
+
+        current_option = self.get_self_destruct_timer_option_for_contact(normalized_username)
+        if selected_option == current_option:
+            return
+
+        timer_update = DestructTimerUpdateEnvelope(
+            sender=self._logged_in_username,
+            receiver=normalized_username,
+            sent_at=datetime.now(),
+            new_timer=selected_option,
+        )
+        self._envelope_store.save_envelope(self._logged_in_username, timer_update)
         self._recent_contact_store.upsert_recent_contact(self._logged_in_username, normalized_username)
         self._recent_contact_usernames.add(normalized_username)
+        self._notify_destruct_timer_updated(normalized_username, selected_option)
 
+        if normalized_username == self._logged_in_username:
+            return
+        self._messaging_protocol.send_destruct_timer_update(normalized_username, timer_update)
+
+    def start_receiving_from_server(self) -> None:
+        self._messaging_protocol.start_receiving_from_server()
+
+    def _handle_incoming_message(self, username: str, message: ChatMessageEnvelope) -> None:
+        normalized_username = self._normalize_username(username)
+        if normalized_username is None:
+            return
+        self._persist_incoming_envelope(message)
+        self._refresh_recent_contact(normalized_username)
+        self._notify_incoming_message(normalized_username, message)
+
+    def _handle_incoming_destruct_timer_update(
+        self,
+        username: str,
+        timer_update: DestructTimerUpdateEnvelope,
+    ) -> None:
+        normalized_username = self._normalize_username(username)
+        if normalized_username is None:
+            return
+        self._persist_incoming_envelope(timer_update)
+        self._refresh_recent_contact(normalized_username)
+        self._notify_destruct_timer_updated(normalized_username, timer_update.new_timer)
+
+    def _handle_incoming_message_status_update(self, message_id: str, status: str) -> None:
+        for callback in list(self._message_status_callbacks):
+            callback(message_id, status)
+
+    def _notify_incoming_message(self, username: str, message: ChatMessageEnvelope) -> None:
+        for callback in list(self._incoming_message_callbacks):
+            callback(username, message)
+
+    def _notify_destruct_timer_updated(self, username: str, option: MessageDestructTimerOption) -> None:
+        for callback in list(self._destruct_timer_update_callbacks):
+            callback(username, option)
 
     # MARK: controller layer callback registration
 
     def subscribe_to_incoming_messages(self, callback: Callable[[str, ChatMessageEnvelope], None]) -> None:
-        self._messaging_protocol.subscribe_to_incoming_messages(callback)
-
-    def subscribe_to_message_status_updates(self, callback: Callable[[str, str], None]) -> None:
-        self._messaging_protocol.subscribe_to_message_status_changes(callback)
+        if callback not in self._incoming_message_callbacks:
+            self._incoming_message_callbacks.append(callback)
 
     def subscribe_to_message_destruct_timer_updates(self, callback: Callable[[str, MessageDestructTimerOption], None]) -> None:
-        self._messaging_protocol.subscribe_to_destruct_timer_updates(callback)
+        if callback not in self._destruct_timer_update_callbacks:
+            self._destruct_timer_update_callbacks.append(callback)
+
+    def subscribe_to_message_status_updates(self, callback: Callable[[str, str], None]) -> None:
+        if callback not in self._message_status_callbacks:
+            self._message_status_callbacks.append(callback)
 
     # MARK: helpers
 
-    def _build_chat_items_with_timestamps(self, messages: list[StorageRequiredEnvelope]) -> list[BaseEnvelope]:
-        chat_items: list[BaseEnvelope] = []
+    def _persist_incoming_envelope(self, envelope: StorageRequiredEnvelope) -> None:
+        self._envelope_store.save_envelope(self._logged_in_username, envelope)
+
+    def _refresh_recent_contact(self, username: str) -> None:
+        self._recent_contact_store.upsert_recent_contact(self._logged_in_username, username)
+        self._recent_contact_usernames.add(username)
+
+    def _normalize_username(self, username: str) -> str | None:
+        normalized_username = username.strip()
+        return normalized_username or None
+
+    def _build_chat_items_with_timestamps(
+        self,
+        messages: list[StorageRequiredEnvelope],
+    ) -> list[StorageRequiredEnvelope | TimestampEnvelope]:
+        chat_items: list[StorageRequiredEnvelope | TimestampEnvelope] = []
         previous_sent_at: datetime | None = None
 
         for message in messages:

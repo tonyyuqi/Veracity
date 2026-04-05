@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from sqlalchemy import or_
+
 from models.envelope import (
     ChatMessageEnvelope,
     DestructTimerUpdateEnvelope,
@@ -115,6 +117,45 @@ class EnvelopeStore:
 
         timeline_items.sort(key=lambda item: (item[1].sent_at, item[0]))
         return [item[1] for item in timeline_items]
+
+    def get_latest_destruct_timer_option(
+        self,
+        logged_in_username: str,
+        contact_username: str,
+    ) -> MessageDestructTimerOption:
+        owner_username = _normalize_non_empty(logged_in_username, "owner_username")
+        normalized_contact_username = _normalize_non_empty(contact_username, "contact_username")
+        with self._db.session() as session:
+            latest_row = (
+                session.query(StorageRequiredEnvelopeTimelineRow, DestructTimerUpdateEnvelopeRow)
+                .join(
+                    DestructTimerUpdateEnvelopeRow,
+                    DestructTimerUpdateEnvelopeRow.id == StorageRequiredEnvelopeTimelineRow.envelope_payload_id,
+                )
+                .filter(
+                    StorageRequiredEnvelopeTimelineRow.username == owner_username,
+                    StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.DESTRUCT_TIMER_UPDATE.value,
+                    or_(
+                        (
+                            (StorageRequiredEnvelopeTimelineRow.sender == owner_username)
+                            & (StorageRequiredEnvelopeTimelineRow.receiver == normalized_contact_username)
+                        ),
+                        (
+                            (StorageRequiredEnvelopeTimelineRow.sender == normalized_contact_username)
+                            & (StorageRequiredEnvelopeTimelineRow.receiver == owner_username)
+                        ),
+                    ),
+                )
+                .order_by(
+                    StorageRequiredEnvelopeTimelineRow.sent_at.desc(),
+                    StorageRequiredEnvelopeTimelineRow.id.desc(),
+                )
+                .first()
+            )
+        if latest_row is None:
+            return MessageDestructTimerOption.OFF
+        _, update_row = latest_row
+        return MessageDestructTimerOption(update_row.new_timer)
 
 def _normalize_non_empty(value: str, field_name: str) -> str:
     normalized = value.strip()
