@@ -58,12 +58,25 @@ class MessagingService:
     def get_contact_chat_items(self, username: str) -> list[BaseEnvelope]:
         if not username or username.isspace():
             return []
+        owner_username = self._logged_in_username.strip()
         normalized_username = username.strip()
-        all_messages = self._envelope_store.all_envelopes(self._logged_in_username)
-        messages = [
-            message for message in all_messages
-            if message.sender == normalized_username or message.receiver == normalized_username
-        ]
+        if not owner_username or not normalized_username:
+            return []
+
+        all_messages = self._envelope_store.all_envelopes(owner_username)
+        if normalized_username == owner_username:
+            messages = [
+                message for message in all_messages
+                if message.sender == owner_username and message.receiver == owner_username
+            ]
+        else:
+            messages = [
+                message for message in all_messages
+                if (
+                    (message.sender == owner_username and message.receiver == normalized_username)
+                    or (message.sender == normalized_username and message.receiver == owner_username)
+                )
+            ]
         messages.sort(key=lambda message: message.sent_at)
         return self._build_chat_items_with_timestamps(messages)
 
@@ -91,6 +104,8 @@ class MessagingService:
         self._envelope_store.save_envelope(self._logged_in_username, message)
         self._recent_contact_store.upsert_recent_contact(self._logged_in_username, normalized_username)
         self._recent_contact_usernames.add(normalized_username)
+        if normalized_username == self._logged_in_username:
+            return
         self._messaging_protocol.send_message(normalized_username, message)
 
     def add_temporary_recent_chat(self, username: str) -> None:

@@ -26,7 +26,7 @@ class RecentContactStore:
         normalized_owner_username = _normalize_non_empty(logged_in_username, "owner_username")
         now = datetime.now(timezone.utc)
         normalized_new_recent_contact_username = new_recent_contact_username.strip()
-        if not normalized_new_recent_contact_username or normalized_new_recent_contact_username == normalized_owner_username:
+        if not normalized_new_recent_contact_username:
             return
         existing = session.get(RecentContactRow, (normalized_owner_username, normalized_new_recent_contact_username))
         if existing is None:
