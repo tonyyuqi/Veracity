@@ -1,0 +1,123 @@
+from __future__ import annotations
+
+from models.envelope import (
+    ChatMessageEnvelope,
+    DestructTimerUpdateEnvelope,
+    EnvelopeType,
+    StorageRequiredEnvelope,
+)
+from models.message_destruct_timer_option import MessageDestructTimerOption
+from storage.database_types import (
+    ChatMessageEnvelopeRow,
+    DatabaseBase,
+    DestructTimerUpdateEnvelopeRow,
+    StorageRequiredEnvelopeTimelineRow,
+)
+from storage.local_database import Database
+
+
+class EnvelopeStore:
+    def __init__(self, db: Database | None = None) -> None:
+        self._db = db or Database()
+        self._db.create_tables(DatabaseBase)
+
+    def save_envelope(self, logged_in_username: str, envelope: StorageRequiredEnvelope) -> None:
+        owner_username = _normalize_non_empty(logged_in_username, "owner_username")
+        with self._db.session() as session:
+            if isinstance(envelope, ChatMessageEnvelope):
+                chat_row = ChatMessageEnvelopeRow(
+                    msg_id=envelope.msg_id,
+                    message_text=envelope.message_text,
+                    ttl=envelope.ttl,
+                    expire_at=envelope.expire_at,
+                    is_seen=envelope.is_seen,
+                )
+                session.add(chat_row)
+                session.flush()
+                session.add(StorageRequiredEnvelopeTimelineRow(
+                    username=owner_username,
+                    envelope_type=EnvelopeType.CHAT_MESSAGE.value,
+                    sender=envelope.sender,
+                    receiver=envelope.receiver,
+                    sent_at=envelope.sent_at,
+                    envelope_payload_id=chat_row.id,
+                ))
+            elif isinstance(envelope, DestructTimerUpdateEnvelope):
+                update_row = DestructTimerUpdateEnvelopeRow(
+                    new_timer=envelope.new_timer.ttl_seconds,
+                )
+                session.add(update_row)
+                session.flush()
+                session.add(StorageRequiredEnvelopeTimelineRow(
+                    username=owner_username,
+                    envelope_type=EnvelopeType.DESTRUCT_TIMER_UPDATE.value,
+                    sender=envelope.sender,
+                    receiver=envelope.receiver,
+                    sent_at=envelope.sent_at,
+                    envelope_payload_id=update_row.id,
+                ))
+            else:
+                raise TypeError("envelope should be a StorageRequiredEnvelope instance.")
+
+    def all_envelopes(self, logged_in_username: str) -> list[StorageRequiredEnvelope]:
+        owner_username = _normalize_non_empty(logged_in_username, "owner_username")
+        with self._db.session() as session:
+            chat_message_rows = (
+                session.query(StorageRequiredEnvelopeTimelineRow, ChatMessageEnvelopeRow)
+                .join(
+                    ChatMessageEnvelopeRow,
+                    ChatMessageEnvelopeRow.id == StorageRequiredEnvelopeTimelineRow.envelope_payload_id,
+                )
+                .filter(
+                    StorageRequiredEnvelopeTimelineRow.username == owner_username,
+                    StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.CHAT_MESSAGE.value,
+                )
+                .all()
+            )
+            destruct_timer_update_rows = (
+                session.query(StorageRequiredEnvelopeTimelineRow, DestructTimerUpdateEnvelopeRow)
+                .join(
+                    DestructTimerUpdateEnvelopeRow,
+                    DestructTimerUpdateEnvelopeRow.id == StorageRequiredEnvelopeTimelineRow.envelope_payload_id,
+                )
+                .filter(
+                    StorageRequiredEnvelopeTimelineRow.username == owner_username,
+                    StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.DESTRUCT_TIMER_UPDATE.value,
+                )
+                .all()
+            )
+
+        timeline_items: list[tuple[int, StorageRequiredEnvelope]] = []
+        for timeline_row, chat_message_row in chat_message_rows:
+            timeline_items.append((
+                timeline_row.id,
+                ChatMessageEnvelope(
+                    sender=timeline_row.sender,
+                    receiver=timeline_row.receiver,
+                    msg_id=chat_message_row.msg_id,
+                    sent_at=timeline_row.sent_at,
+                    message_text=chat_message_row.message_text,
+                    ttl=chat_message_row.ttl,
+                    expire_at=chat_message_row.expire_at,
+                    is_seen=chat_message_row.is_seen,
+                ),
+            ))
+        for timeline_row, destruct_timer_update_row in destruct_timer_update_rows:
+            timeline_items.append((
+                timeline_row.id,
+                DestructTimerUpdateEnvelope(
+                    sender=timeline_row.sender,
+                    receiver=timeline_row.receiver,
+                    new_timer=MessageDestructTimerOption(destruct_timer_update_row.new_timer),
+                    sent_at=timeline_row.sent_at,
+                ),
+            ))
+
+        timeline_items.sort(key=lambda item: (item[1].sent_at, item[0]))
+        return [item[1] for item in timeline_items]
+
+def _normalize_non_empty(value: str, field_name: str) -> str:
+    normalized = value.strip()
+    if not normalized:
+        raise ValueError(f"{field_name} cannot be empty")
+    return normalized

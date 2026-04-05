@@ -1,11 +1,9 @@
-from datetime import datetime
 from typing import Callable
-from uuid import uuid4
 
-from models.any_message import AnyMessage, AnyMessageType
+from models.envelope import ChatMessageEnvelope
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from network.messaging_api import MessagingAPI
-from utils.datetime_utils import DatetimeUtils
+from protocol.envelope_protocol import EnvelopeProtocol
 
 
 class MessagingProtocol:
@@ -15,13 +13,19 @@ class MessagingProtocol:
     Protocol transforms data in both directions so the service and network layers are decoupled.
     """
 
-    def __init__(self, logged_in_username: str, messaging_api: MessagingAPI | None = None) -> None:
+    def __init__(
+            self,
+            logged_in_username: str,
+            envelope_protocol: EnvelopeProtocol | None = None,
+            messaging_api: MessagingAPI | None = None
+    ) -> None:
         self._logged_in_username = logged_in_username
+        self._envelope_protocol = envelope_protocol or EnvelopeProtocol()
         self._api = messaging_api or MessagingAPI(logged_in_username=logged_in_username)
 
         self._destruct_timer_option_by_username: dict[str, MessageDestructTimerOption] = {}
 
-        self._incoming_message_callbacks: list[Callable[[str, AnyMessage], None]] = []
+        self._incoming_message_callbacks: list[Callable[[str, ChatMessageEnvelope], None]] = []
         self._message_status_callbacks: list[Callable[[str, str], None]] = []
         self._destruct_timer_callbacks: list[Callable[[str, MessageDestructTimerOption], None]] = []
 
@@ -63,9 +67,9 @@ class MessagingProtocol:
 
     # MARK: service layer interfaces
 
-    def send_message(self, contact_username: str, message_text: AnyMessage) -> None:
+    def send_message(self, contact_username: str, chat_message: ChatMessageEnvelope) -> None:
         # TODO: encryption
-        self._api.send_packet_to_contact(contact_username, message_text.to_json())
+        self._api.send_packet_to_contact(contact_username, self._envelope_protocol.serialize_envelope(chat_message))
 
     def set_destruct_timer_option(self, username: str, option: MessageDestructTimerOption) -> bool:
         current_option = self._destruct_timer_option_by_username.get(username, MessageDestructTimerOption.OFF)
@@ -80,7 +84,7 @@ class MessagingProtocol:
 
     # MARK: service layer callback registration
 
-    def subscribe_to_incoming_messages(self, callback: Callable[[str, AnyMessage], None]) -> None:
+    def subscribe_to_incoming_messages(self, callback: Callable[[str, ChatMessageEnvelope], None]) -> None:
         if callback not in self._incoming_message_callbacks:
             self._incoming_message_callbacks.append(callback)
 
@@ -96,16 +100,17 @@ class MessagingProtocol:
 
     def _on_network_message_received(self, username: str, raw: str) -> None:
         # TODO: decryption
-        message = AnyMessage.from_json(raw)
-        for callback in list(self._incoming_message_callbacks):
-            callback(username, message)
+        chat_message = self._envelope_protocol.deserialize_envelope(raw)
+        if isinstance(chat_message, ChatMessageEnvelope):
+            for callback in list(self._incoming_message_callbacks):
+                callback(username, chat_message)
 
     def _on_network_message_status_changed(self, message_id: str, status: str) -> None:
         for callback in list(self._message_status_callbacks):
             callback(message_id, status)
 
     def _on_network_destruct_timer_updated(self, username: str, ttl: int | None) -> None:
-        option = MessageDestructTimerOption.from_ttl_seconds(ttl)
+        option = MessageDestructTimerOption(ttl)
         self._destruct_timer_option_by_username[username] = option
         for callback in list(self._destruct_timer_callbacks):
             callback(username, option)

@@ -1,6 +1,6 @@
 from gui.main_window_components.chat_view import MainWindowChatView
 from gui.main_window import MainWindow
-from models.any_message import AnyMessage, AnyMessageType
+from models.envelope import BaseEnvelope, ChatMessageEnvelope, DestructTimerUpdateEnvelope, TimestampEnvelope
 from services.messaging_service import MessagingService
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from utils.datetime_utils import DatetimeUtils
@@ -20,6 +20,7 @@ class MessagingController:
         self.messaging_service.subscribe_to_incoming_messages(self._refresh_ui_for_incoming_message)
         self.messaging_service.subscribe_to_message_status_updates(self._handle_message_status_update)
         self.messaging_service.subscribe_to_message_destruct_timer_updates(self._handle_message_destruct_timer_update)
+        self.messaging_service.retrieve_all_recent_contact_usernames()
         self.main_window.bind_recent_contact_list_search_changed(self.handle_search_changed)
         self.main_window.bind_recent_contact_list_contact_selected(self.handle_contact_selected)
         self.main_window.bind_recent_contact_list_new_message_clicked(self.handle_new_message_clicked)
@@ -31,7 +32,7 @@ class MessagingController:
         self._load_selected_contact_chat()
         self.messaging_service.start_receiving_incoming_messages()
 
-    def _refresh_ui_for_incoming_message(self, _username: str, _message: AnyMessage) -> None:
+    def _refresh_ui_for_incoming_message(self, _username: str, _message: BaseEnvelope) -> None:
         if self.main_window is None:
             return
         self._refresh_recent_contact_list()
@@ -71,13 +72,13 @@ class MessagingController:
         self.chat_view.clear_timeline()
 
         for item in self.messaging_service.get_contact_chat_items(selected_username):
-            if item.type == AnyMessageType.TIMESTAMP:
+            if isinstance(item, TimestampEnvelope):
                 self.chat_view.add_timestamp(item)
                 continue
-            if item.type == AnyMessageType.MESSAGE:
+            if isinstance(item, ChatMessageEnvelope):
                 self.chat_view.add_message(item, is_outgoing=item.is_outgoing(self._logged_in_username))
                 continue
-            if item.type == AnyMessageType.DESTRUCT_TIMER_UPDATE:
+            if isinstance(item, DestructTimerUpdateEnvelope):
                 self.chat_view.add_destruct_timer_update_mark(item)
         self.chat_view.add_bottom_spacing()
         self.chat_view.scroll_to_bottom()

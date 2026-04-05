@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QVBoxLayout,
     QWidget,
 )
-from models.any_message import AnyMessage, AnyMessageType
+from models.envelope import TimestampEnvelope, ChatMessageEnvelope, DestructTimerUpdateEnvelope
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from styles.icon_loader import load_icon
 from utils.datetime_utils import DatetimeUtils
@@ -138,8 +138,8 @@ class MainWindowChatView(QWidget):
             if widget is not None:
                 widget.deleteLater()
 
-    def add_timestamp(self, msg: AnyMessage) -> None:
-        text = DatetimeUtils.format_timestamp_text_for_chats(msg.sent_at)
+    def add_timestamp(self, timestamp: TimestampEnvelope) -> None:
+        text = DatetimeUtils.format_timestamp_text_for_chats(timestamp.timestamp)
         timestamp_label = QLabel(text)
         timestamp_label.setObjectName("chatTimestamp")
 
@@ -155,8 +155,8 @@ class MainWindowChatView(QWidget):
 
         self.timeline_layout.addWidget(row)
 
-    def add_destruct_timer_update_mark(self, msg: AnyMessage) -> None:
-        option = msg.ttl
+    def add_destruct_timer_update_mark(self, msg: DestructTimerUpdateEnvelope) -> None:
+        option = msg.new_timer
         if option and option != MessageDestructTimerOption.OFF:
             display_text = f"Self-destruct timer set to {option.label}"
         else:
@@ -176,9 +176,9 @@ class MainWindowChatView(QWidget):
 
         self.timeline_layout.addWidget(row)
 
-    def add_message(self, msg: AnyMessage, is_outgoing: bool) -> None:
-        message_text = str(msg.data_payload or "")
-        message_id = msg.message_id
+    def add_message(self, msg: ChatMessageEnvelope, is_outgoing: bool) -> None:
+        message_text = str(msg.message_text or "")
+        message_id = msg.msg_id
         status = "Read" if msg.is_seen else "Sent"
 
         bubble = QLabel(message_text)

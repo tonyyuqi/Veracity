@@ -90,8 +90,35 @@ class PeerIdentityRow(DatabaseBase):
     )
 
 
-class AnyMessageRow(DatabaseBase):
-    __tablename__ = "any_messages"
+class StorageRequiredEnvelopeTimelineRow(DatabaseBase):
+    __tablename__ = "storage_required_envelope_timeline"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     username: Mapped[str] = mapped_column(String, nullable=False, index=True)
-    any_message: Mapped[str] = mapped_column(Text, nullable=False)
+    envelope_type: Mapped[str] = mapped_column(String, nullable=False)
+    sender: Mapped[str] = mapped_column(String, nullable=False)
+    receiver: Mapped[str] = mapped_column(String, nullable=False)
+    sent_at: Mapped[datetime] = mapped_column(nullable=False)
+    envelope_payload_id: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class ChatMessageEnvelopeRow(DatabaseBase):
+    __tablename__ = "chat_message_envelopes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    msg_id: Mapped[str] = mapped_column(String, nullable=False)
+    message_text: Mapped[str] = mapped_column(Text, nullable=False)
+    ttl: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    expire_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    is_seen: Mapped[bool] = mapped_column(nullable=False, default=False)
+
+
+class DestructTimerUpdateEnvelopeRow(DatabaseBase):
+    __tablename__ = "destruct_timer_update_envelopes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    new_timer: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class RecentContactRow(DatabaseBase):
+    __tablename__ = "recent_contacts"
+    username: Mapped[str] = mapped_column(String, primary_key=True)
+    contact_username: Mapped[str] = mapped_column(String, primary_key=True)
+    updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
