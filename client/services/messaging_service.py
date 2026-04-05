@@ -7,6 +7,7 @@ from models.chat_message_status import ChatMessageStatus
 from models.envelope import (
     ChatMessageEnvelope,
     DestructTimerUpdateEnvelope,
+    ReadAckEnvelope,
     TimestampEnvelope,
     StorageRequiredEnvelope,
 )
@@ -34,6 +35,7 @@ class MessagingService:
         self._destruct_timer_update_callbacks: list[Callable[[str, MessageDestructTimerOption], None]] = []
         self._messaging_protocol.subscribe_to_incoming_messages(self._handle_incoming_message)
         self._messaging_protocol.subscribe_to_incoming_destruct_timer_updates(self._handle_incoming_destruct_timer_update)
+        self._messaging_protocol.subscribe_to_incoming_read_acks(self._handle_incoming_read_ack)
         self._messaging_protocol.subscribe_to_incoming_message_status_updates(self._handle_incoming_message_status_update)
 
     # MARK: controller layer query interfaces
@@ -169,6 +171,28 @@ class MessagingService:
     def start_receiving_from_server(self) -> None:
         self._messaging_protocol.start_receiving_from_server()
 
+    def mark_visible_messages_as_read(self, contact_username: str, visible_message_ids: list[str]) -> list[str]:
+        if not contact_username:
+            return []
+        normalized_username = contact_username.strip()
+        if not normalized_username:
+            return []
+
+        updated_message_ids = self._envelope_store.mark_incoming_messages_as_read(
+            self._logged_in_username,
+            normalized_username,
+            visible_message_ids,
+        )
+        if not updated_message_ids:
+            return []
+        if normalized_username != self._logged_in_username:
+            for message_id in updated_message_ids:
+                self._messaging_protocol.send_read_ack(
+                    normalized_username,
+                    ReadAckEnvelope(msg_id=message_id),
+                )
+        return updated_message_ids
+
     def _handle_incoming_message(self, username: str, message: ChatMessageEnvelope) -> None:
         normalized_username = self._normalize_username(username)
         if normalized_username is None:
@@ -188,6 +212,10 @@ class MessagingService:
         self._persist_incoming_envelope(timer_update)
         self._refresh_recent_contact(normalized_username)
         self._notify_destruct_timer_updated(normalized_username, timer_update.new_timer)
+
+    def _handle_incoming_read_ack(self, _username: str, read_ack: ReadAckEnvelope) -> None:
+        if self._envelope_store.update_chat_message_status(self._logged_in_username, read_ack.msg_id, ChatMessageStatus.READ):
+            self._notify_message_status_updated(read_ack.msg_id, ChatMessageStatus.READ)
 
     def _handle_incoming_message_status_update(self, message_id: str, status: ChatMessageStatus) -> None:
         self._notify_message_status_updated(message_id, status)

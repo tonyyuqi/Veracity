@@ -1,6 +1,6 @@
 from collections.abc import Callable
 
-from PySide6.QtCore import Qt  # pyright: ignore[reportMissingImports]
+from PySide6.QtCore import QEvent, Qt  # pyright: ignore[reportMissingImports]
 from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QApplication,
     QHBoxLayout,
@@ -33,6 +33,7 @@ class MainWindow(QWidget):
 
         self.chat_view: QWidget | None = None
         self.contacts_and_friend_requests_view: QWidget | None = None
+        self._window_activation_changed_handlers: list[Callable[[], None]] = []
 
         self._build_ui()
 
@@ -165,6 +166,9 @@ class MainWindow(QWidget):
     def bind_send_message(self, handler) -> None:
         self.message_composer.bind_send_requested(handler)
 
+    def bind_window_activation_changed(self, handler: Callable[[], None]) -> None:
+        self._window_activation_changed_handlers.append(handler)
+
     def bind_logout_clicked(self, handler) -> None:
         self.sidebar.bind_logout_clicked(handler)
 
@@ -210,3 +214,9 @@ class MainWindow(QWidget):
         self.show()
         self.raise_()
         self.activateWindow()
+
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.ActivationChange:
+            for handler in list(self._window_activation_changed_handlers):
+                handler()

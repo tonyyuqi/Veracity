@@ -5,7 +5,7 @@ from typing import Callable
 
 from crypto.message_cipher import MessageCipher
 from models.chat_message_status import ChatMessageStatus
-from models.envelope import ChatMessageEnvelope, DestructTimerUpdateEnvelope, StorageRequiredEnvelope
+from models.envelope import BaseEnvelope, ChatMessageEnvelope, DestructTimerUpdateEnvelope, ReadAckEnvelope, StorageRequiredEnvelope
 from network.devices_api import DevicesAPI
 from network.messaging_api import MessagingAPI, SendPacketResult
 from protocol.conversation_protocol import ConversationProtocol
@@ -61,6 +61,7 @@ class MessagingProtocol:
 
         self._incoming_message_callbacks: list[Callable[[str, ChatMessageEnvelope], None]] = []
         self._incoming_destruct_timer_update_callbacks: list[Callable[[str, DestructTimerUpdateEnvelope], None]] = []
+        self._incoming_read_ack_callbacks: list[Callable[[str, ReadAckEnvelope], None]] = []
         self._message_status_callbacks: list[Callable[[str, ChatMessageStatus], None]] = []
         self._api.subscribe_incoming_packet_callback(self._on_network_packet_received)
         self._api.subscribe_message_status_callback(self._on_network_message_status_changed)
@@ -100,9 +101,15 @@ class MessagingProtocol:
         return self.send_envelope(username, chat_message)
 
     def send_destruct_timer_update(self, username: str, new_destruct_timer: DestructTimerUpdateEnvelope) -> bool:
-        return self.send_envelope(username, new_destruct_timer).submitted
+        return self._send_base_envelope(username, new_destruct_timer).submitted
 
     def send_envelope(self, username: str, envelope: StorageRequiredEnvelope) -> SendPacketResult:
+        return self._send_base_envelope(username, envelope)
+
+    def send_read_ack(self, username: str, read_ack: ReadAckEnvelope) -> bool:
+        return self._send_base_envelope(username, read_ack).submitted
+
+    def _send_base_envelope(self, username: str, envelope: BaseEnvelope) -> SendPacketResult:
         raw_envelope = self._envelope_protocol.serialize_envelope(envelope)
         session = self._x3dh_protocol.ensure_outbound_session(username)
         sealed_envelope = MessageCipher(
@@ -125,6 +132,10 @@ class MessagingProtocol:
         if callback not in self._incoming_destruct_timer_update_callbacks:
             self._incoming_destruct_timer_update_callbacks.append(callback)
 
+    def subscribe_to_incoming_read_acks(self, callback: Callable[[str, ReadAckEnvelope], None]) -> None:
+        if callback not in self._incoming_read_ack_callbacks:
+            self._incoming_read_ack_callbacks.append(callback)
+
     def subscribe_to_incoming_message_status_updates(self, callback: Callable[[str, ChatMessageStatus], None]) -> None:
         if callback not in self._message_status_callbacks:
             self._message_status_callbacks.append(callback)
@@ -146,8 +157,10 @@ class MessagingProtocol:
         envelope = self._envelope_protocol.deserialize_envelope(raw_envelope)
         if isinstance(envelope, ChatMessageEnvelope):
             self._notify_incoming_message(username, envelope)
-        if isinstance(envelope, DestructTimerUpdateEnvelope):
+        elif isinstance(envelope, DestructTimerUpdateEnvelope):
             self._notify_incoming_destruct_timer_update(username, envelope)
+        elif isinstance(envelope, ReadAckEnvelope):
+            self._notify_incoming_read_ack(username, envelope)
 
     def _on_network_message_status_changed(self, message_id: str, status: str | ChatMessageStatus) -> None:
         normalized_status = ChatMessageStatus(str(status))
@@ -161,6 +174,10 @@ class MessagingProtocol:
     def _notify_incoming_destruct_timer_update(self,username: str, timer_update: DestructTimerUpdateEnvelope) -> None:
         for callback in list(self._incoming_destruct_timer_update_callbacks):
             callback(username, timer_update)
+
+    def _notify_incoming_read_ack(self, username: str, read_ack: ReadAckEnvelope) -> None:
+        for callback in list(self._incoming_read_ack_callbacks):
+            callback(username, read_ack)
 
     def _serialize_packet(self, session: X3DHOutboundSession, sealed_message: str) -> str:
         if session.init_packet_metadata is None:

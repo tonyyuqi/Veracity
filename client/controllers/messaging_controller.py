@@ -57,8 +57,10 @@ class MessagingController(QObject):
         self.main_window.bind_recent_contact_list_search_changed(self.handle_search_changed)
         self.main_window.bind_recent_contact_list_contact_selected(self.handle_contact_selected)
         self.main_window.bind_recent_contact_list_new_message_clicked(self.handle_new_message_clicked)
+        self.main_window.bind_window_activation_changed(self._sync_visible_messages_as_read)
         self.chat_view = MainWindowChatView()
         self.chat_view.bind_self_destruct_timer_changed(self.handle_self_destruct_timer_changed)
+        self.chat_view.bind_timeline_scrolled(self._sync_visible_messages_as_read)
         self.main_window.set_chat_view(self.chat_view)
         self.main_window.bind_send_message(self.handle_send_message)
         self._delete_expired_messages_and_refresh_ui()
@@ -131,6 +133,7 @@ class MessagingController(QObject):
                 self.chat_view.add_destruct_timer_update_mark(item)
         self.chat_view.add_bottom_spacing()
         self.chat_view.scroll_to_bottom()
+        self._sync_visible_messages_as_read()
         self._schedule_next_message_expiration()
 
     def _refresh_recent_contact_list(self, filter_text: str | None = None) -> None:
@@ -220,3 +223,25 @@ class MessagingController(QObject):
             return
         delay_ms = max(0, int((next_expire_at - datetime.now()).total_seconds() * 1000))
         self._message_expiration_timer.start(delay_ms)
+
+    def _sync_visible_messages_as_read(self) -> None:
+        if not self._should_sync_visible_messages_as_read():
+            return
+        visible_message_ids = self.chat_view.visible_incoming_message_ids()
+        if not visible_message_ids:
+            return
+        updated_message_ids = self.messaging_service.mark_visible_messages_as_read(
+            self._selected_contact_username,
+            visible_message_ids,
+        )
+        if updated_message_ids:
+            self._refresh_recent_contact_list()
+
+    def _should_sync_visible_messages_as_read(self) -> bool:
+        return bool(
+            self.main_window is not None
+            and self.chat_view is not None
+            and self._selected_contact_username
+            and self.main_window.isActiveWindow()
+            and self.chat_view.isVisible()
+        )

@@ -80,7 +80,6 @@ class ChatMessageEnvelope(StorageRequiredEnvelope):
 @dataclass
 class ReadAckEnvelope(BaseEnvelope):
     msg_id: str
-    pass
 
 
 @dataclass

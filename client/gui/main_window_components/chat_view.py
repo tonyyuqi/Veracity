@@ -1,6 +1,7 @@
 from collections.abc import Callable
+from dataclasses import dataclass
 
-from PySide6.QtCore import QSize, Qt, QTimer  # pyright: ignore[reportMissingImports]
+from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer  # pyright: ignore[reportMissingImports]
 from PySide6.QtGui import QAction, QActionGroup  # pyright: ignore[reportMissingImports]
 from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QFrame,
@@ -18,6 +19,12 @@ from models.envelope import TimestampEnvelope, ChatMessageEnvelope, DestructTime
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from styles.icon_loader import load_icon
 from utils.datetime_utils import DatetimeUtils
+
+
+@dataclass(slots=True)
+class MessageRowRef:
+    row: QWidget
+    is_incoming: bool
 
 
 class MainWindowChatView(QWidget):
@@ -80,6 +87,7 @@ class MainWindowChatView(QWidget):
         timeline_content.setLayout(self.timeline_layout)
 
         self._status_labels: dict[str, QLabel] = {}
+        self._message_rows_by_id: dict[str, MessageRowRef] = {}
 
         root_layout.addWidget(header, 0)
         root_layout.addWidget(self.timeline_scroll, 1)
@@ -125,6 +133,9 @@ class MainWindowChatView(QWidget):
     def bind_self_destruct_timer_changed(self, handler: Callable[[MessageDestructTimerOption], None]) -> None:
         self._self_destruct_timer_change_handler = handler
 
+    def bind_timeline_scrolled(self, handler: Callable[[], None]) -> None:
+        self.timeline_scroll.verticalScrollBar().valueChanged.connect(lambda _value: handler())
+
     def set_header(self, title: str) -> None:
         self.header_title.setText(title)
 
@@ -133,6 +144,7 @@ class MainWindowChatView(QWidget):
 
     def clear_timeline(self) -> None:
         self._status_labels.clear()
+        self._message_rows_by_id.clear()
         while self.timeline_layout.count():
             item = self.timeline_layout.takeAt(0)
             widget = item.widget()
@@ -217,12 +229,33 @@ class MainWindowChatView(QWidget):
             row_layout.addWidget(bubble, 0)
             row_layout.addStretch(1)
 
+        if message_id:
+            self._message_rows_by_id[message_id] = MessageRowRef(
+                row=row,
+                is_incoming=not is_outgoing,
+            )
         self.timeline_layout.addWidget(row)
 
     def update_message_status(self, message_id: str, new_status: ChatMessageStatus) -> None:
         status_label = self._status_labels.get(message_id)
         if status_label is not None:
             status_label.setText(new_status.display_text)
+
+    def visible_incoming_message_ids(self) -> list[str]:
+        viewport = self.timeline_scroll.viewport()
+        viewport_rect = viewport.rect()
+        visible_message_ids: list[str] = []
+
+        for message_id, row_ref in self._message_rows_by_id.items():
+            if not row_ref.is_incoming or not self._is_row_visible_in_viewport(row_ref.row, viewport_rect):
+                continue
+            visible_message_ids.append(message_id)
+        return visible_message_ids
+
+    def _is_row_visible_in_viewport(self, row: QWidget, viewport_rect: QRect) -> bool:
+        top_left = row.mapTo(self.timeline_scroll.viewport(), QPoint(0, 0))
+        row_rect_in_viewport = QRect(top_left, row.size())
+        return viewport_rect.intersects(row_rect_in_viewport)
 
     def add_bottom_spacing(self) -> None:
         self.timeline_layout.addStretch(1)

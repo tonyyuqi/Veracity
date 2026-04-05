@@ -242,6 +242,68 @@ class EnvelopeStore:
                 session.delete(chat_row)
         return affected_contacts
 
+    def update_chat_message_status(
+        self,
+        logged_in_username: str,
+        msg_id: str,
+        status: ChatMessageStatus,
+    ) -> bool:
+        owner_username = _normalize_non_empty(logged_in_username, "owner_username")
+        normalized_msg_id = _normalize_non_empty(msg_id, "msg_id")
+        with self._db.session() as session:
+            chat_row = (
+                session.query(ChatMessageEnvelopeRow)
+                .join(
+                    StorageRequiredEnvelopeTimelineRow,
+                    StorageRequiredEnvelopeTimelineRow.envelope_payload_id == ChatMessageEnvelopeRow.id,
+                )
+                .filter(
+                    StorageRequiredEnvelopeTimelineRow.username == owner_username,
+                    StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.CHAT_MESSAGE.value,
+                    ChatMessageEnvelopeRow.msg_id == normalized_msg_id,
+                )
+                .one_or_none()
+            )
+            if chat_row is None or chat_row.status == status.value:
+                return False
+            chat_row.status = status.value
+        return True
+
+    def mark_incoming_messages_as_read(
+        self,
+        logged_in_username: str,
+        contact_username: str,
+        visible_message_ids: list[str],
+    ) -> list[str]:
+        owner_username = _normalize_non_empty(logged_in_username, "owner_username")
+        normalized_contact_username = _normalize_non_empty(contact_username, "contact_username")
+        normalized_message_ids = [message_id.strip() for message_id in visible_message_ids if message_id and message_id.strip()]
+        if not normalized_message_ids:
+            return []
+
+        with self._db.session() as session:
+            rows = (
+                session.query(ChatMessageEnvelopeRow)
+                .join(
+                    StorageRequiredEnvelopeTimelineRow,
+                    StorageRequiredEnvelopeTimelineRow.envelope_payload_id == ChatMessageEnvelopeRow.id,
+                )
+                .filter(
+                    StorageRequiredEnvelopeTimelineRow.username == owner_username,
+                    StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.CHAT_MESSAGE.value,
+                    StorageRequiredEnvelopeTimelineRow.sender == normalized_contact_username,
+                    StorageRequiredEnvelopeTimelineRow.receiver == owner_username,
+                    ChatMessageEnvelopeRow.msg_id.in_(normalized_message_ids),
+                    ChatMessageEnvelopeRow.status != ChatMessageStatus.READ.value,
+                )
+                .all()
+            )
+            updated_message_ids: list[str] = []
+            for row in rows:
+                row.status = ChatMessageStatus.READ.value
+                updated_message_ids.append(row.msg_id)
+        return updated_message_ids
+
 def _normalize_non_empty(value: str, field_name: str) -> str:
     normalized = value.strip()
     if not normalized:
