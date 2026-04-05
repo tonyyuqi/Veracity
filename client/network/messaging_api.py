@@ -1,10 +1,18 @@
 import json
+from dataclasses import dataclass
 from typing import Callable
 from urllib import error, request
 
+from models.chat_message_status import ChatMessageStatus
 from network.base_api import BaseAPI
 from network.packet_stream_client import PacketStreamClient
 from storage.access_token_store import AccessTokenStore
+
+
+@dataclass(frozen=True, slots=True)
+class SendPacketResult:
+    submitted: bool
+    delivered: bool
 
 
 class MessagingAPI(BaseAPI):
@@ -13,7 +21,7 @@ class MessagingAPI(BaseAPI):
         self._logged_in_username = logged_in_username
         self._access_token_store = AccessTokenStore()
         self._incoming_packet_callbacks: list[Callable[[str, str], None]] = []
-        self._message_status_callbacks: list[Callable[[str, str], None]] = []
+        self._message_status_callbacks: list[Callable[[str, ChatMessageStatus], None]] = []
         self._packet_stream_client = PacketStreamClient(
             base_url=self._base_url,
             timeout_seconds=self._timeout_seconds,
@@ -36,12 +44,12 @@ class MessagingAPI(BaseAPI):
     def create_recent_chat_for_contact_if_not_exists(self, username: str) -> None:
         pass
 
-    def send_packet_to_contact(self, username: str, packet_content: str) -> bool:
+    def send_packet_to_contact(self, username: str, packet_content: str) -> SendPacketResult:
         if not self._logged_in_username:
-            return False
+            return SendPacketResult(submitted=False, delivered=False)
         access_token = self._access_token_store.get_access_token(self._logged_in_username)
         if not access_token:
-            return False
+            return SendPacketResult(submitted=False, delivered=False)
 
         payload = json.dumps({
             "sender": username.strip(),
@@ -57,17 +65,19 @@ class MessagingAPI(BaseAPI):
             method="POST",
         )
         try:
-            with request.urlopen(send_request, timeout=self._timeout_seconds):
-                return True
+            with request.urlopen(send_request, timeout=self._timeout_seconds) as response:
+                response_payload = json.loads(response.read().decode("utf-8"))
+                delivered = bool(response_payload.get("delivered", False))
+                return SendPacketResult(submitted=True, delivered=delivered)
         except (error.HTTPError, error.URLError, TimeoutError):
-            return False
+            return SendPacketResult(submitted=False, delivered=False)
 
     def subscribe_incoming_packet_callback(self, callback: Callable[[str, str], None]) -> None:
         if callback in self._incoming_packet_callbacks:
             return
         self._incoming_packet_callbacks.append(callback)
 
-    def subscribe_message_status_callback(self, callback: Callable[[str, str], None]) -> None:
+    def subscribe_message_status_callback(self, callback: Callable[[str, ChatMessageStatus], None]) -> None:
         if callback in self._message_status_callbacks:
             return
         self._message_status_callbacks.append(callback)

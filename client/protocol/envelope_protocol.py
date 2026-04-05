@@ -3,6 +3,7 @@ from dataclasses import asdict
 from datetime import datetime
 from typing import Any
 
+from models.chat_message_status import ChatMessageStatus
 from models.envelope import (
     BaseEnvelope,
     EnvelopeType,
@@ -65,6 +66,7 @@ class EnvelopeProtocol:
             decoded["expire_at"] = datetime.fromisoformat(decoded_expire_at) if decoded_expire_at else None
             raw_ttl = decoded.get("ttl")
             decoded["ttl"] = int(raw_ttl) if raw_ttl is not None else None
+            decoded["status"] = ChatMessageStatus(str(decoded.get("status", ChatMessageStatus.SENT.value)))
             return decoded
 
         if envelope_type == EnvelopeType.DESTRUCT_TIMER_UPDATE:

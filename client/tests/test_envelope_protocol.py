@@ -7,6 +7,7 @@ CLIENT_ROOT = __import__("pathlib").Path(__file__).resolve().parents[1]
 if str(CLIENT_ROOT) not in sys.path:
     sys.path.insert(0, str(CLIENT_ROOT))
 
+from models.chat_message_status import ChatMessageStatus
 from models.envelope import (
     ChatMessageEnvelope,
     DestructTimerUpdateEnvelope,
@@ -30,7 +31,7 @@ class EnvelopeProtocolSerializeTests(unittest.TestCase):
             message_text="hello",
             ttl=60,
             expire_at=datetime(2026, 4, 5, 12, 1, 0, tzinfo=timezone.utc),
-            is_seen=False,
+            status=ChatMessageStatus.SENT,
         )
 
         raw = self.protocol.serialize_envelope(envelope)
@@ -42,6 +43,7 @@ class EnvelopeProtocolSerializeTests(unittest.TestCase):
         self.assertEqual(packet["envelope_payload"]["message_text"], "hello")
         self.assertEqual(packet["envelope_payload"]["expire_at"], "2026-04-05T12:01:00+00:00")
         self.assertEqual(packet["envelope_payload"]["ttl"], 60)
+        self.assertEqual(packet["envelope_payload"]["status"], ChatMessageStatus.SENT.value)
 
     def test_serialize_destruct_timer_update(self) -> None:
         envelope = DestructTimerUpdateEnvelope(
@@ -82,7 +84,7 @@ class EnvelopeProtocolDeserializeTests(unittest.TestCase):
                     "message_text": "hello",
                     "ttl": "60",
                     "expire_at": "2026-04-05T12:01:00+00:00",
-                    "is_seen": False,
+                    "status": ChatMessageStatus.DELIVERED.value,
                 },
             }
         )
@@ -95,6 +97,7 @@ class EnvelopeProtocolDeserializeTests(unittest.TestCase):
         self.assertIsInstance(envelope.expire_at, datetime)
         self.assertEqual(envelope.ttl, 60)
         self.assertEqual(envelope.message_text, "hello")
+        self.assertEqual(envelope.status, ChatMessageStatus.DELIVERED)
 
     def test_deserialize_destruct_timer_update_with_value(self) -> None:
         raw = json.dumps(

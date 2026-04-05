@@ -4,6 +4,7 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot  # pyright: ignore[
 
 from gui.main_window_components.chat_view import MainWindowChatView
 from gui.main_window import MainWindow
+from models.chat_message_status import ChatMessageStatus
 from models.envelope import ChatMessageEnvelope, DestructTimerUpdateEnvelope, TimestampEnvelope
 from services.message_destruction_service import MessageDestructionService
 from services.messaging_service import MessagingService
@@ -13,7 +14,7 @@ from utils.datetime_utils import DatetimeUtils
 
 class MessagingController(QObject):
     _incoming_message_signal = Signal(str, object)
-    _message_status_signal = Signal(str, str)
+    _message_status_signal = Signal(str, object)
     _destruct_timer_update_signal = Signal(str, object)
 
     def __init__(
@@ -68,7 +69,7 @@ class MessagingController(QObject):
     def _enqueue_incoming_message_update(self, username: str, message: ChatMessageEnvelope) -> None:
         self._incoming_message_signal.emit(username, message)
 
-    def _enqueue_message_status_update(self, message_id: str, status: str) -> None:
+    def _enqueue_message_status_update(self, message_id: str, status: ChatMessageStatus) -> None:
         self._message_status_signal.emit(message_id, status)
 
     def _enqueue_destruct_timer_update(self, username: str, option: MessageDestructTimerOption) -> None:
@@ -81,8 +82,8 @@ class MessagingController(QObject):
         self._refresh_recent_contact_list()
         self._load_selected_contact_chat()
 
-    @Slot(str, str)
-    def _handle_message_status_update(self, message_id: str, status: str) -> None:
+    @Slot(str, object)
+    def _handle_message_status_update(self, message_id: str, status: ChatMessageStatus) -> None:
         if self.chat_view is not None:
             self.chat_view.update_message_status(message_id, status)
 

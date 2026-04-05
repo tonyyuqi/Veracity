@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QVBoxLayout,
     QWidget,
 )
+from models.chat_message_status import ChatMessageStatus
 from models.envelope import TimestampEnvelope, ChatMessageEnvelope, DestructTimerUpdateEnvelope
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from styles.icon_loader import load_icon
@@ -179,7 +180,7 @@ class MainWindowChatView(QWidget):
     def add_message(self, msg: ChatMessageEnvelope, is_outgoing: bool) -> None:
         message_text = str(msg.message_text or "")
         message_id = msg.msg_id
-        status = "Read" if msg.is_seen else "Sent"
+        status = msg.status.display_text
 
         bubble = QLabel(message_text)
         bubble.setObjectName("chatBubbleOutgoing" if is_outgoing else "chatBubbleIncoming")
@@ -218,10 +219,10 @@ class MainWindowChatView(QWidget):
 
         self.timeline_layout.addWidget(row)
 
-    def update_message_status(self, message_id: str, new_status: str) -> None:
+    def update_message_status(self, message_id: str, new_status: ChatMessageStatus) -> None:
         status_label = self._status_labels.get(message_id)
         if status_label is not None:
-            status_label.setText(new_status)
+            status_label.setText(new_status.display_text)
 
     def add_bottom_spacing(self) -> None:
         self.timeline_layout.addStretch(1)

@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 from sqlalchemy import Index, Integer, LargeBinary, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from models.chat_message_status import ChatMessageStatus
+
 
 class DatabaseBase(DeclarativeBase):
     pass
@@ -119,7 +121,7 @@ class ChatMessageEnvelopeRow(DatabaseBase):
     message_text: Mapped[str] = mapped_column(Text, nullable=False)
     ttl: Mapped[int | None] = mapped_column(Integer, nullable=True)
     expire_at: Mapped[datetime | None] = mapped_column(nullable=True)
-    is_seen: Mapped[bool] = mapped_column(nullable=False, default=False)
+    status: Mapped[str] = mapped_column(String, nullable=False, default=ChatMessageStatus.SENT.value)
 
 
 class DestructTimerUpdateEnvelopeRow(DatabaseBase):

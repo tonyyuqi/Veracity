@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
+from models.chat_message_status import ChatMessageStatus
 from models.message_destruct_timer_option import MessageDestructTimerOption
 
 
@@ -70,7 +71,7 @@ class ChatMessageEnvelope(StorageRequiredEnvelope):
     message_text: str
     ttl: int | None
     expire_at: datetime | None
-    is_seen: bool
+    status: ChatMessageStatus
 
     def is_outgoing(self, logged_in_user_id: str) -> bool:
         return self.sender == logged_in_user_id

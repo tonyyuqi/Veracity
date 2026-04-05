@@ -4,6 +4,7 @@ from datetime import datetime
 
 from sqlalchemy import or_
 
+from models.chat_message_status import ChatMessageStatus
 from models.envelope import (
     ChatMessageEnvelope,
     DestructTimerUpdateEnvelope,
@@ -34,7 +35,7 @@ class EnvelopeStore:
                     message_text=envelope.message_text,
                     ttl=envelope.ttl,
                     expire_at=envelope.expire_at,
-                    is_seen=envelope.is_seen,
+                    status=envelope.status.value,
                 )
                 session.add(chat_row)
                 session.flush()
@@ -103,7 +104,7 @@ class EnvelopeStore:
                     message_text=chat_message_row.message_text,
                     ttl=chat_message_row.ttl,
                     expire_at=chat_message_row.expire_at,
-                    is_seen=chat_message_row.is_seen,
+                    status=ChatMessageStatus(chat_message_row.status),
                 ),
             ))
         for timeline_row, destruct_timer_update_row in destruct_timer_update_rows:

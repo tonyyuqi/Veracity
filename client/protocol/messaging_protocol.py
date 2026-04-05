@@ -4,9 +4,10 @@ from dataclasses import dataclass
 from typing import Callable
 
 from crypto.message_cipher import MessageCipher
+from models.chat_message_status import ChatMessageStatus
 from models.envelope import ChatMessageEnvelope, DestructTimerUpdateEnvelope, StorageRequiredEnvelope
 from network.devices_api import DevicesAPI
-from network.messaging_api import MessagingAPI
+from network.messaging_api import MessagingAPI, SendPacketResult
 from protocol.conversation_protocol import ConversationProtocol
 from protocol.envelope_protocol import EnvelopeProtocol
 from protocol.messaging_packet_protocol import MessagePacket, MessageWithX3DHInitPacket, MessagingPacketProtocol
@@ -60,7 +61,7 @@ class MessagingProtocol:
 
         self._incoming_message_callbacks: list[Callable[[str, ChatMessageEnvelope], None]] = []
         self._incoming_destruct_timer_update_callbacks: list[Callable[[str, DestructTimerUpdateEnvelope], None]] = []
-        self._message_status_callbacks: list[Callable[[str, str], None]] = []
+        self._message_status_callbacks: list[Callable[[str, ChatMessageStatus], None]] = []
         self._api.subscribe_incoming_packet_callback(self._on_network_packet_received)
         self._api.subscribe_message_status_callback(self._on_network_message_status_changed)
 
@@ -95,13 +96,13 @@ class MessagingProtocol:
 
     # MARK: service layer interfaces
 
-    def send_message(self, username: str, chat_message: ChatMessageEnvelope) -> bool:
+    def send_message(self, username: str, chat_message: ChatMessageEnvelope) -> SendPacketResult:
         return self.send_envelope(username, chat_message)
 
     def send_destruct_timer_update(self, username: str, new_destruct_timer: DestructTimerUpdateEnvelope) -> bool:
-        return self.send_envelope(username, new_destruct_timer)
+        return self.send_envelope(username, new_destruct_timer).submitted
 
-    def send_envelope(self, username: str, envelope: StorageRequiredEnvelope) -> bool:
+    def send_envelope(self, username: str, envelope: StorageRequiredEnvelope) -> SendPacketResult:
         raw_envelope = self._envelope_protocol.serialize_envelope(envelope)
         session = self._x3dh_protocol.ensure_outbound_session(username)
         sealed_envelope = MessageCipher(
@@ -124,7 +125,7 @@ class MessagingProtocol:
         if callback not in self._incoming_destruct_timer_update_callbacks:
             self._incoming_destruct_timer_update_callbacks.append(callback)
 
-    def subscribe_to_incoming_message_status_updates(self, callback: Callable[[str, str], None]) -> None:
+    def subscribe_to_incoming_message_status_updates(self, callback: Callable[[str, ChatMessageStatus], None]) -> None:
         if callback not in self._message_status_callbacks:
             self._message_status_callbacks.append(callback)
 
@@ -148,9 +149,10 @@ class MessagingProtocol:
         if isinstance(envelope, DestructTimerUpdateEnvelope):
             self._notify_incoming_destruct_timer_update(username, envelope)
 
-    def _on_network_message_status_changed(self, message_id: str, status: str) -> None:
+    def _on_network_message_status_changed(self, message_id: str, status: str | ChatMessageStatus) -> None:
+        normalized_status = ChatMessageStatus(str(status))
         for callback in list(self._message_status_callbacks):
-            callback(message_id, status)
+            callback(message_id, normalized_status)
 
     def _notify_incoming_message(self, username: str, message: ChatMessageEnvelope) -> None:
         for callback in list(self._incoming_message_callbacks):

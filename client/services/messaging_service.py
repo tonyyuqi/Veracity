@@ -3,6 +3,7 @@ from typing import Callable
 from uuid import uuid4
 
 from configs import Configs
+from models.chat_message_status import ChatMessageStatus
 from models.envelope import (
     ChatMessageEnvelope,
     DestructTimerUpdateEnvelope,
@@ -29,7 +30,7 @@ class MessagingService:
         self._recent_contact_store = recent_contact_store or RecentContactStore()
         self._recent_contact_usernames: set[str] = set()
         self._incoming_message_callbacks: list[Callable[[str, ChatMessageEnvelope], None]] = []
-        self._message_status_callbacks: list[Callable[[str, str], None]] = []
+        self._message_status_callbacks: list[Callable[[str, ChatMessageStatus], None]] = []
         self._destruct_timer_update_callbacks: list[Callable[[str, MessageDestructTimerOption], None]] = []
         self._messaging_protocol.subscribe_to_incoming_messages(self._handle_incoming_message)
         self._messaging_protocol.subscribe_to_incoming_destruct_timer_updates(self._handle_incoming_destruct_timer_update)
@@ -98,6 +99,10 @@ class MessagingService:
     # MARK: controller layer command interfaces
 
     def send_message_to_contact(self, contact_username: str, message_text: str) -> bool:
+        """
+        Snapshot the contact's current self-destruct timer onto the outgoing message and
+        persist it locally only after the message has been submitted to the server.
+        """
         if not contact_username or not self.can_send_message(message_text):
             return False
         normalized_username = contact_username.strip()
@@ -113,14 +118,18 @@ class MessagingService:
             message_text=message_text,
             ttl=ttl,
             expire_at=expire_at,
-            is_seen=False,
+            status=ChatMessageStatus.SENT,
         )
         if normalized_username == self._logged_in_username:
             self._save_local_outgoing_message(normalized_username, message)
             return True
-        if not self._messaging_protocol.send_message(normalized_username, message):
+        send_result = self._messaging_protocol.send_message(normalized_username, message)
+        if not send_result.submitted:
             return False
+        if send_result.delivered:
+            message.status = ChatMessageStatus.DELIVERED
         self._save_local_outgoing_message(normalized_username, message)
+        self._notify_message_status_updated(message.msg_id, message.status)
         return True
 
     def add_temporary_recent_chat(self, username: str) -> None:
@@ -180,7 +189,10 @@ class MessagingService:
         self._refresh_recent_contact(normalized_username)
         self._notify_destruct_timer_updated(normalized_username, timer_update.new_timer)
 
-    def _handle_incoming_message_status_update(self, message_id: str, status: str) -> None:
+    def _handle_incoming_message_status_update(self, message_id: str, status: ChatMessageStatus) -> None:
+        self._notify_message_status_updated(message_id, status)
+
+    def _notify_message_status_updated(self, message_id: str, status: ChatMessageStatus) -> None:
         for callback in list(self._message_status_callbacks):
             callback(message_id, status)
 
@@ -202,7 +214,7 @@ class MessagingService:
         if callback not in self._destruct_timer_update_callbacks:
             self._destruct_timer_update_callbacks.append(callback)
 
-    def subscribe_to_message_status_updates(self, callback: Callable[[str, str], None]) -> None:
+    def subscribe_to_message_status_updates(self, callback: Callable[[str, ChatMessageStatus], None]) -> None:
         if callback not in self._message_status_callbacks:
             self._message_status_callbacks.append(callback)
 
