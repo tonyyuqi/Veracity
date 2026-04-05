@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Callable
 from uuid import uuid4
 
@@ -101,14 +101,18 @@ class MessagingService:
         if not contact_username or not self.can_send_message(message_text):
             return
         normalized_username = contact_username.strip()
+        if not normalized_username:
+            return
+        sent_at = datetime.now()
+        ttl, expire_at = self._build_message_expiration(normalized_username, sent_at)
         message = ChatMessageEnvelope(
             sender=self._logged_in_username,
             receiver=normalized_username,
             msg_id=str(uuid4()),
-            sent_at=datetime.now(),
+            sent_at=sent_at,
             message_text=message_text,
-            ttl=None,
-            expire_at=None,
+            ttl=ttl,
+            expire_at=expire_at,
             is_seen=False,
         )
         self._envelope_store.save_envelope(self._logged_in_username, message)
@@ -231,3 +235,10 @@ class MessagingService:
             previous_sent_at = current_sent_at
 
         return chat_items
+
+    def _build_message_expiration(self, contact_username: str, sent_at: datetime) -> tuple[int | None, datetime | None]:
+        timer_option = self.get_self_destruct_timer_option_for_contact(contact_username)
+        ttl_seconds = timer_option.ttl_seconds
+        if ttl_seconds is None:
+            return None, None
+        return ttl_seconds, sent_at + timedelta(seconds=ttl_seconds)

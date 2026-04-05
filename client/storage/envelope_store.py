@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from sqlalchemy import or_
 
 from models.envelope import (
@@ -157,8 +159,105 @@ class EnvelopeStore:
         _, update_row = latest_row
         return MessageDestructTimerOption(update_row.new_timer)
 
+    def get_next_chat_message_expire_at(
+        self,
+        logged_in_username: str,
+        contact_username: str | None = None,
+    ) -> datetime | None:
+        owner_username = _normalize_non_empty(logged_in_username, "owner_username")
+        normalized_contact_username = _normalize_optional(contact_username)
+        with self._db.session() as session:
+            query = (
+                session.query(ChatMessageEnvelopeRow.expire_at)
+                .join(
+                    StorageRequiredEnvelopeTimelineRow,
+                    StorageRequiredEnvelopeTimelineRow.envelope_payload_id == ChatMessageEnvelopeRow.id,
+                )
+                .filter(
+                    StorageRequiredEnvelopeTimelineRow.username == owner_username,
+                    StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.CHAT_MESSAGE.value,
+                    ChatMessageEnvelopeRow.expire_at.is_not(None),
+                )
+            )
+            if normalized_contact_username is not None:
+                query = query.filter(
+                    or_(
+                        (
+                            (StorageRequiredEnvelopeTimelineRow.sender == owner_username)
+                            & (StorageRequiredEnvelopeTimelineRow.receiver == normalized_contact_username)
+                        ),
+                        (
+                            (StorageRequiredEnvelopeTimelineRow.sender == normalized_contact_username)
+                            & (StorageRequiredEnvelopeTimelineRow.receiver == owner_username)
+                        ),
+                    ),
+                )
+            next_expire_at = query.order_by(ChatMessageEnvelopeRow.expire_at.asc()).first()
+        if next_expire_at is None:
+            return None
+        return next_expire_at[0]
+
+    def delete_expired_chat_messages(
+        self,
+        logged_in_username: str,
+        now: datetime,
+        contact_username: str | None = None,
+    ) -> set[str]:
+        owner_username = _normalize_non_empty(logged_in_username, "owner_username")
+        normalized_contact_username = _normalize_optional(contact_username)
+        with self._db.session() as session:
+            query = (
+                session.query(StorageRequiredEnvelopeTimelineRow, ChatMessageEnvelopeRow)
+                .join(
+                    ChatMessageEnvelopeRow,
+                    ChatMessageEnvelopeRow.id == StorageRequiredEnvelopeTimelineRow.envelope_payload_id,
+                )
+                .filter(
+                    StorageRequiredEnvelopeTimelineRow.username == owner_username,
+                    StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.CHAT_MESSAGE.value,
+                    ChatMessageEnvelopeRow.expire_at.is_not(None),
+                    ChatMessageEnvelopeRow.expire_at <= now,
+                )
+            )
+            if normalized_contact_username is not None:
+                query = query.filter(
+                    or_(
+                        (
+                            (StorageRequiredEnvelopeTimelineRow.sender == owner_username)
+                            & (StorageRequiredEnvelopeTimelineRow.receiver == normalized_contact_username)
+                        ),
+                        (
+                            (StorageRequiredEnvelopeTimelineRow.sender == normalized_contact_username)
+                            & (StorageRequiredEnvelopeTimelineRow.receiver == owner_username)
+                        ),
+                    ),
+                )
+
+            expired_rows = query.all()
+            affected_contacts: set[str] = set()
+            for timeline_row, chat_row in expired_rows:
+                affected_contacts.add(_conversation_peer_username(owner_username, timeline_row.sender, timeline_row.receiver))
+                session.delete(timeline_row)
+                session.delete(chat_row)
+        return affected_contacts
+
 def _normalize_non_empty(value: str, field_name: str) -> str:
     normalized = value.strip()
     if not normalized:
         raise ValueError(f"{field_name} cannot be empty")
     return normalized
+
+
+def _normalize_optional(value: str | None) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip()
+    return normalized or None
+
+
+def _conversation_peer_username(owner_username: str, sender: str, receiver: str) -> str:
+    if sender == owner_username and receiver == owner_username:
+        return owner_username
+    if sender == owner_username:
+        return receiver
+    return sender

@@ -1,25 +1,57 @@
+from datetime import datetime
+
+from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot  # pyright: ignore[reportMissingImports]
+
 from gui.main_window_components.chat_view import MainWindowChatView
 from gui.main_window import MainWindow
 from models.envelope import ChatMessageEnvelope, DestructTimerUpdateEnvelope, TimestampEnvelope
+from services.message_destruction_service import MessageDestructionService
 from services.messaging_service import MessagingService
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from utils.datetime_utils import DatetimeUtils
 
 
-class MessagingController:
-    def __init__(self, logged_in_username: str = "", messaging_service: MessagingService = None) -> None:
+class MessagingController(QObject):
+    _incoming_message_signal = Signal(str, object)
+    _message_status_signal = Signal(str, str)
+    _destruct_timer_update_signal = Signal(str, object)
+
+    def __init__(
+        self,
+        logged_in_username: str = "",
+        messaging_service: MessagingService = None,
+        message_destruction_service: MessageDestructionService | None = None,
+    ) -> None:
+        super().__init__()
         self._logged_in_username = logged_in_username
         self.messaging_service = messaging_service or MessagingService(logged_in_username=logged_in_username)
+        self.message_destruction_service = message_destruction_service or MessageDestructionService(
+            logged_in_username=logged_in_username,
+        )
         self.main_window: MainWindow | None = None
         self.chat_view: MainWindowChatView | None = None
         self._selected_contact_username = ""
         self._active_search_filter_text = ""
+        self._message_expiration_timer: QTimer | None = None
+        self._incoming_message_signal.connect(
+            self._refresh_ui_for_incoming_message,
+            Qt.ConnectionType.QueuedConnection,
+        )
+        self._message_status_signal.connect(
+            self._handle_message_status_update,
+            Qt.ConnectionType.QueuedConnection,
+        )
+        self._destruct_timer_update_signal.connect(
+            self._handle_message_destruct_timer_update,
+            Qt.ConnectionType.QueuedConnection,
+        )
 
     def bind(self, main_window) -> None:
         self.main_window = main_window
-        self.messaging_service.subscribe_to_incoming_messages(self._refresh_ui_for_incoming_message)
-        self.messaging_service.subscribe_to_message_status_updates(self._handle_message_status_update)
-        self.messaging_service.subscribe_to_message_destruct_timer_updates(self._handle_message_destruct_timer_update)
+        self._ensure_message_expiration_timer()
+        self.messaging_service.subscribe_to_incoming_messages(self._enqueue_incoming_message_update)
+        self.messaging_service.subscribe_to_message_status_updates(self._enqueue_message_status_update)
+        self.messaging_service.subscribe_to_message_destruct_timer_updates(self._enqueue_destruct_timer_update)
         self.messaging_service.retrieve_all_recent_contact_usernames()
         self.main_window.bind_recent_contact_list_search_changed(self.handle_search_changed)
         self.main_window.bind_recent_contact_list_contact_selected(self.handle_contact_selected)
@@ -28,20 +60,33 @@ class MessagingController:
         self.chat_view.bind_self_destruct_timer_changed(self.handle_self_destruct_timer_changed)
         self.main_window.set_chat_view(self.chat_view)
         self.main_window.bind_send_message(self.handle_send_message)
+        self._delete_expired_messages_and_refresh_ui()
         self._refresh_recent_contact_list()
         self._load_selected_contact_chat()
         self.messaging_service.start_receiving_from_server()
 
+    def _enqueue_incoming_message_update(self, username: str, message: ChatMessageEnvelope) -> None:
+        self._incoming_message_signal.emit(username, message)
+
+    def _enqueue_message_status_update(self, message_id: str, status: str) -> None:
+        self._message_status_signal.emit(message_id, status)
+
+    def _enqueue_destruct_timer_update(self, username: str, option: MessageDestructTimerOption) -> None:
+        self._destruct_timer_update_signal.emit(username, option)
+
+    @Slot(str, object)
     def _refresh_ui_for_incoming_message(self, _username: str, _message: ChatMessageEnvelope) -> None:
         if self.main_window is None:
             return
         self._refresh_recent_contact_list()
         self._load_selected_contact_chat()
 
+    @Slot(str, str)
     def _handle_message_status_update(self, message_id: str, status: str) -> None:
         if self.chat_view is not None:
             self.chat_view.update_message_status(message_id, status)
 
+    @Slot(str, object)
     def _handle_message_destruct_timer_update(self, username: str, option: MessageDestructTimerOption) -> None:
         if self.chat_view is None:
             return
@@ -61,8 +106,10 @@ class MessagingController:
             self.chat_view.set_last_seen_at_label("")
             self.chat_view.set_message_destruct_timer_option(MessageDestructTimerOption.OFF)
             self.chat_view.clear_timeline()
+            self._schedule_next_message_expiration()
             return
 
+        self.message_destruction_service.delete_expired_messages(contact_username=selected_username)
         last_seen_at = self.messaging_service.get_contact_last_seen_at(selected_username)
         last_seen_text = DatetimeUtils.format_timestamp_text_for_chats(last_seen_at)
         self.chat_view.set_header(selected_username)
@@ -83,6 +130,7 @@ class MessagingController:
                 self.chat_view.add_destruct_timer_update_mark(item)
         self.chat_view.add_bottom_spacing()
         self.chat_view.scroll_to_bottom()
+        self._schedule_next_message_expiration()
 
     def _refresh_recent_contact_list(self, filter_text: str | None = None) -> None:
         if self.main_window is None:
@@ -141,3 +189,32 @@ class MessagingController:
             selected_option,
         )
         self._load_selected_contact_chat()
+
+    def _ensure_message_expiration_timer(self) -> None:
+        if self._message_expiration_timer is not None or self.main_window is None:
+            return
+        self._message_expiration_timer = QTimer(self.main_window)
+        self._message_expiration_timer.setSingleShot(True)
+        self._message_expiration_timer.timeout.connect(self._handle_message_expiration_timeout)
+
+    def _handle_message_expiration_timeout(self) -> None:
+        self._delete_expired_messages_and_refresh_ui()
+        self._schedule_next_message_expiration()
+
+    def _delete_expired_messages_and_refresh_ui(self) -> None:
+        affected_contacts = self.message_destruction_service.delete_expired_messages(now=datetime.now())
+        if not affected_contacts:
+            return
+        self._refresh_recent_contact_list()
+        if self._selected_contact_username in affected_contacts:
+            self._load_selected_contact_chat()
+
+    def _schedule_next_message_expiration(self) -> None:
+        if self._message_expiration_timer is None:
+            return
+        next_expire_at = self.message_destruction_service.get_next_message_expire_at()
+        if next_expire_at is None:
+            self._message_expiration_timer.stop()
+            return
+        delay_ms = max(0, int((next_expire_at - datetime.now()).total_seconds() * 1000))
+        self._message_expiration_timer.start(delay_ms)
