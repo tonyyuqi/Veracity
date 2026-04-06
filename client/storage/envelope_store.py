@@ -57,7 +57,7 @@ class EnvelopeStore:
                 session.add(chat_row)
                 session.flush()
                 session.add(StorageRequiredEnvelopeTimelineRow(
-                    username=owner_username,
+                    owner_username=owner_username,
                     envelope_type=EnvelopeType.CHAT_MESSAGE.value,
                     sender=envelope.sender,
                     receiver=envelope.receiver,
@@ -81,7 +81,7 @@ class EnvelopeStore:
                 session.add(update_row)
                 session.flush()
                 session.add(StorageRequiredEnvelopeTimelineRow(
-                    username=owner_username,
+                    owner_username=owner_username,
                     envelope_type=EnvelopeType.DESTRUCT_TIMER_UPDATE.value,
                     sender=envelope.sender,
                     receiver=envelope.receiver,
@@ -101,7 +101,7 @@ class EnvelopeStore:
                     ChatMessageEnvelopeRow.id == StorageRequiredEnvelopeTimelineRow.envelope_payload_id,
                 )
                 .filter(
-                    StorageRequiredEnvelopeTimelineRow.username == owner_username,
+                    StorageRequiredEnvelopeTimelineRow.owner_username == owner_username,
                     StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.CHAT_MESSAGE.value,
                 )
                 .all()
@@ -113,7 +113,7 @@ class EnvelopeStore:
                     DestructTimerUpdateEnvelopeRow.id == StorageRequiredEnvelopeTimelineRow.envelope_payload_id,
                 )
                 .filter(
-                    StorageRequiredEnvelopeTimelineRow.username == owner_username,
+                    StorageRequiredEnvelopeTimelineRow.owner_username == owner_username,
                     StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.DESTRUCT_TIMER_UPDATE.value,
                 )
                 .all()
@@ -188,7 +188,7 @@ class EnvelopeStore:
                     DestructTimerUpdateEnvelopeRow.id == StorageRequiredEnvelopeTimelineRow.envelope_payload_id,
                 )
                 .filter(
-                    StorageRequiredEnvelopeTimelineRow.username == owner_username,
+                    StorageRequiredEnvelopeTimelineRow.owner_username == owner_username,
                     StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.DESTRUCT_TIMER_UPDATE.value,
                     or_(
                         (
@@ -246,7 +246,7 @@ class EnvelopeStore:
                     ChatMessageEnvelopeRow.id == StorageRequiredEnvelopeTimelineRow.envelope_payload_id,
                 )
                 .filter(
-                    StorageRequiredEnvelopeTimelineRow.username == owner_username,
+                    StorageRequiredEnvelopeTimelineRow.owner_username == owner_username,
                     StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.CHAT_MESSAGE.value,
                     StorageRequiredEnvelopeTimelineRow.sender.in_(normalized_contact_usernames),
                     StorageRequiredEnvelopeTimelineRow.sender != owner_username,
@@ -277,7 +277,7 @@ class EnvelopeStore:
                     StorageRequiredEnvelopeTimelineRow.envelope_payload_id == ChatMessageEnvelopeRow.id,
                 )
                 .filter(
-                    StorageRequiredEnvelopeTimelineRow.username == owner_username,
+                    StorageRequiredEnvelopeTimelineRow.owner_username == owner_username,
                     StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.CHAT_MESSAGE.value,
                     ChatMessageEnvelopeRow.expire_at.is_not(None),
                 )
@@ -316,7 +316,7 @@ class EnvelopeStore:
                     ChatMessageEnvelopeRow.id == StorageRequiredEnvelopeTimelineRow.envelope_payload_id,
                 )
                 .filter(
-                    StorageRequiredEnvelopeTimelineRow.username == owner_username,
+                    StorageRequiredEnvelopeTimelineRow.owner_username == owner_username,
                     StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.CHAT_MESSAGE.value,
                     ChatMessageEnvelopeRow.expire_at.is_not(None),
                     ChatMessageEnvelopeRow.expire_at <= now,
@@ -360,7 +360,7 @@ class EnvelopeStore:
                     StorageRequiredEnvelopeTimelineRow.envelope_payload_id == ChatMessageEnvelopeRow.id,
                 )
                 .filter(
-                    StorageRequiredEnvelopeTimelineRow.username == owner_username,
+                    StorageRequiredEnvelopeTimelineRow.owner_username == owner_username,
                     StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.CHAT_MESSAGE.value,
                     ChatMessageEnvelopeRow.msg_id == normalized_msg_id,
                 )
@@ -391,7 +391,7 @@ class EnvelopeStore:
                     StorageRequiredEnvelopeTimelineRow.envelope_payload_id == ChatMessageEnvelopeRow.id,
                 )
                 .filter(
-                    StorageRequiredEnvelopeTimelineRow.username == owner_username,
+                    StorageRequiredEnvelopeTimelineRow.owner_username == owner_username,
                     StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.CHAT_MESSAGE.value,
                     StorageRequiredEnvelopeTimelineRow.sender == normalized_contact_username,
                     StorageRequiredEnvelopeTimelineRow.receiver == owner_username,

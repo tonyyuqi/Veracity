@@ -106,7 +106,7 @@ class PeerIdentityRow(DatabaseBase):
 class StorageRequiredEnvelopeTimelineRow(DatabaseBase):
     __tablename__ = "storage_required_envelope_timeline"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    username: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    owner_username: Mapped[str] = mapped_column(String, nullable=False, index=True)
     envelope_type: Mapped[str] = mapped_column(String, nullable=False)
     sender: Mapped[str] = mapped_column(String, nullable=False)
     receiver: Mapped[str] = mapped_column(String, nullable=False)
@@ -132,6 +132,6 @@ class DestructTimerUpdateEnvelopeRow(DatabaseBase):
 
 class RecentContactRow(DatabaseBase):
     __tablename__ = "recent_contacts"
-    username: Mapped[str] = mapped_column(String, primary_key=True)
+    owner_username: Mapped[str] = mapped_column(String, primary_key=True)
     contact_username: Mapped[str] = mapped_column(String, primary_key=True)
     updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))

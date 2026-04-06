@@ -15,7 +15,7 @@ class RecentContactStore:
     def all_recent_contact_usernames(self, logged_in_username: str) -> set[str]:
         owner_username = _normalize_non_empty(logged_in_username, "owner_username")
         with self._db.session() as session:
-            rows = session.query(RecentContactRow).filter_by(username=owner_username).all()
+            rows = session.query(RecentContactRow).filter_by(owner_username=owner_username).all()
         return {row.contact_username for row in rows}
 
     def upsert_recent_contact(self, logged_in_username: str, contact_username: str) -> None:
@@ -31,7 +31,7 @@ class RecentContactStore:
         existing = session.get(RecentContactRow, (normalized_owner_username, normalized_new_recent_contact_username))
         if existing is None:
             session.add(RecentContactRow(
-                username=normalized_owner_username,
+                owner_username=normalized_owner_username,
                 contact_username=normalized_new_recent_contact_username,
                 updated_at=now,
             ))
