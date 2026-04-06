@@ -117,17 +117,17 @@ class StorageRequiredEnvelopeTimelineRow(DatabaseBase):
 class ChatMessageEnvelopeRow(DatabaseBase):
     __tablename__ = "chat_message_envelopes"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    msg_id: Mapped[str] = mapped_column(String, nullable=False)
-    message_text: Mapped[str] = mapped_column(Text, nullable=False)
+    msg_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
     ttl: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    expire_at: Mapped[datetime | None] = mapped_column(nullable=True)
-    status: Mapped[str] = mapped_column(String, nullable=False, default=ChatMessageStatus.SENT.value)
+    expire_at: Mapped[datetime | None] = mapped_column(nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String, nullable=False, default=ChatMessageStatus.SENT.value, index=True)
+    sealed_message_text: Mapped[str] = mapped_column(Text, nullable=False)
 
 
 class DestructTimerUpdateEnvelopeRow(DatabaseBase):
     __tablename__ = "destruct_timer_update_envelopes"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    new_timer: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sealed_new_timer: Mapped[str] = mapped_column(Text, nullable=False)
 
 
 class RecentContactRow(DatabaseBase):

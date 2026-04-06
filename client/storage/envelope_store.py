@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime
 
 from sqlalchemy import func, or_
 
+from crypto.secret_cipher import SecretCipher
 from models.chat_message_status import ChatMessageStatus
 from models.envelope import (
     ChatMessageEnvelope,
@@ -19,11 +21,15 @@ from storage.database_types import (
     StorageRequiredEnvelopeTimelineRow,
 )
 from storage.local_database import Database
+from storage.secret_key_provider import KeyringKeyProvider
 
 
 class EnvelopeStore:
+    _PURPOSE = "local-envelope"
+
     def __init__(self, db: Database | None = None) -> None:
         self._db = db or Database()
+        self._cipher = SecretCipher.for_purpose(self._PURPOSE, KeyringKeyProvider().get_root_key())
         self._db.create_tables(DatabaseBase)
 
     def save_envelope(self, logged_in_username: str, envelope: StorageRequiredEnvelope) -> None:
@@ -32,10 +38,21 @@ class EnvelopeStore:
             if isinstance(envelope, ChatMessageEnvelope):
                 chat_row = ChatMessageEnvelopeRow(
                     msg_id=envelope.msg_id,
-                    message_text=envelope.message_text,
                     ttl=envelope.ttl,
                     expire_at=envelope.expire_at,
                     status=envelope.status.value,
+                    sealed_message_text=self._cipher.seal_text(
+                        envelope.message_text,
+                        context=self._field_context(
+                            owner_username=owner_username,
+                            envelope_type=EnvelopeType.CHAT_MESSAGE,
+                            field_name="message_text",
+                            sender=envelope.sender,
+                            receiver=envelope.receiver,
+                            sent_at=envelope.sent_at,
+                            msg_id=envelope.msg_id,
+                        ),
+                    ),
                 )
                 session.add(chat_row)
                 session.flush()
@@ -49,7 +66,17 @@ class EnvelopeStore:
                 ))
             elif isinstance(envelope, DestructTimerUpdateEnvelope):
                 update_row = DestructTimerUpdateEnvelopeRow(
-                    new_timer=envelope.new_timer.ttl_seconds,
+                    sealed_new_timer=self._cipher.seal_text(
+                        json.dumps(envelope.new_timer.ttl_seconds),
+                        context=self._field_context(
+                            owner_username=owner_username,
+                            envelope_type=EnvelopeType.DESTRUCT_TIMER_UPDATE,
+                            field_name="new_timer",
+                            sender=envelope.sender,
+                            receiver=envelope.receiver,
+                            sent_at=envelope.sent_at,
+                        ),
+                    ),
                 )
                 session.add(update_row)
                 session.flush()
@@ -101,7 +128,18 @@ class EnvelopeStore:
                     receiver=timeline_row.receiver,
                     msg_id=chat_message_row.msg_id,
                     sent_at=timeline_row.sent_at,
-                    message_text=chat_message_row.message_text,
+                    message_text=self._cipher.open_text(
+                        chat_message_row.sealed_message_text,
+                        context=self._field_context(
+                            owner_username=owner_username,
+                            envelope_type=EnvelopeType.CHAT_MESSAGE,
+                            field_name="message_text",
+                            sender=timeline_row.sender,
+                            receiver=timeline_row.receiver,
+                            sent_at=timeline_row.sent_at,
+                            msg_id=chat_message_row.msg_id,
+                        ),
+                    ),
                     ttl=chat_message_row.ttl,
                     expire_at=chat_message_row.expire_at,
                     status=ChatMessageStatus(chat_message_row.status),
@@ -113,7 +151,21 @@ class EnvelopeStore:
                 DestructTimerUpdateEnvelope(
                     sender=timeline_row.sender,
                     receiver=timeline_row.receiver,
-                    new_timer=MessageDestructTimerOption(destruct_timer_update_row.new_timer),
+                    new_timer=MessageDestructTimerOption(
+                        json.loads(
+                            self._cipher.open_text(
+                                destruct_timer_update_row.sealed_new_timer,
+                                context=self._field_context(
+                                    owner_username=owner_username,
+                                    envelope_type=EnvelopeType.DESTRUCT_TIMER_UPDATE,
+                                    field_name="new_timer",
+                                    sender=timeline_row.sender,
+                                    receiver=timeline_row.receiver,
+                                    sent_at=timeline_row.sent_at,
+                                ),
+                            )
+                        )
+                    ),
                     sent_at=timeline_row.sent_at,
                 ),
             ))
@@ -157,8 +209,21 @@ class EnvelopeStore:
             )
         if latest_row is None:
             return MessageDestructTimerOption.OFF
-        _, update_row = latest_row
-        return MessageDestructTimerOption(update_row.new_timer)
+        timeline_row, update_row = latest_row
+        ttl_seconds = json.loads(
+            self._cipher.open_text(
+                update_row.sealed_new_timer,
+                context=self._field_context(
+                    owner_username=owner_username,
+                    envelope_type=EnvelopeType.DESTRUCT_TIMER_UPDATE,
+                    field_name="new_timer",
+                    sender=timeline_row.sender,
+                    receiver=timeline_row.receiver,
+                    sent_at=timeline_row.sent_at,
+                ),
+            )
+        )
+        return MessageDestructTimerOption(ttl_seconds)
 
     def get_contacts_unread_counts(self, logged_in_username: str, contact_usernames: list[str]) -> dict[str, int]:
         owner_username = _normalize_non_empty(logged_in_username, "owner_username")
@@ -340,6 +405,21 @@ class EnvelopeStore:
                 row.status = ChatMessageStatus.READ.value
                 updated_message_ids.append(row.msg_id)
         return updated_message_ids
+
+    @staticmethod
+    def _field_context(
+        *,
+        owner_username: str,
+        envelope_type: EnvelopeType,
+        field_name: str,
+        sender: str,
+        receiver: str,
+        sent_at: datetime,
+        msg_id: str = "",
+    ) -> bytes:
+        return (
+            f"{owner_username}:{envelope_type.value}:{field_name}:{sender}:{receiver}:{sent_at.isoformat()}:{msg_id}"
+        ).encode("utf-8")
 
 def _normalize_non_empty(value: str, field_name: str) -> str:
     normalized = value.strip()
