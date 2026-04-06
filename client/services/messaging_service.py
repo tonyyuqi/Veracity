@@ -56,7 +56,7 @@ class MessagingService:
     def get_contacts_unread_counts(self, contact_usernames: list[str]) -> dict[str, int]:
         if not contact_usernames:
             return {}
-        return self._messaging_protocol.get_contacts_unread_counts(contact_usernames)
+        return self._envelope_store.get_contacts_unread_counts(self._logged_in_username, contact_usernames)
 
     def has_recent_chat(self, username: str) -> bool:
         return username.strip() in self._recent_contact_usernames

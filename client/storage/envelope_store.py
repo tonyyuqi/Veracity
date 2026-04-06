@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 
 from models.chat_message_status import ChatMessageStatus
 from models.envelope import (
@@ -159,6 +159,43 @@ class EnvelopeStore:
             return MessageDestructTimerOption.OFF
         _, update_row = latest_row
         return MessageDestructTimerOption(update_row.new_timer)
+
+    def get_contacts_unread_counts(self, logged_in_username: str, contact_usernames: list[str]) -> dict[str, int]:
+        owner_username = _normalize_non_empty(logged_in_username, "owner_username")
+        normalized_contact_usernames = [
+            username.strip()
+            for username in contact_usernames
+            if username and username.strip()
+        ]
+        if not normalized_contact_usernames:
+            return {}
+
+        with self._db.session() as session:
+            rows = (
+                session.query(
+                    StorageRequiredEnvelopeTimelineRow.sender,
+                    func.count(ChatMessageEnvelopeRow.id),
+                )
+                .join(
+                    ChatMessageEnvelopeRow,
+                    ChatMessageEnvelopeRow.id == StorageRequiredEnvelopeTimelineRow.envelope_payload_id,
+                )
+                .filter(
+                    StorageRequiredEnvelopeTimelineRow.username == owner_username,
+                    StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.CHAT_MESSAGE.value,
+                    StorageRequiredEnvelopeTimelineRow.sender.in_(normalized_contact_usernames),
+                    StorageRequiredEnvelopeTimelineRow.sender != owner_username,
+                    StorageRequiredEnvelopeTimelineRow.receiver == owner_username,
+                    ChatMessageEnvelopeRow.status != ChatMessageStatus.READ.value,
+                )
+                .group_by(StorageRequiredEnvelopeTimelineRow.sender)
+                .all()
+            )
+
+        unread_counts = {username: 0 for username in normalized_contact_usernames}
+        for sender_username, unread_count in rows:
+            unread_counts[str(sender_username)] = int(unread_count)
+        return unread_counts
 
     def get_next_chat_message_expire_at(
         self,
