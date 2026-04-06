@@ -12,9 +12,9 @@ from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
 )
 
 from gui.main_window_components.recent_contact_list import MainWindowRecentContactListWidget
-from gui.main_window_components.contact_and_friend_request_list import (
-    ContactAndFriendRequestListItemType,
-    MainWindowContactAndFriendRequestListWidget,
+from gui.main_window_components.contact_related_list import (
+    ContactRelatedListItemType,
+    MainWindowContactRelatedListWidget,
 )
 from gui.new_message_contact_prompt import NewMessageContactPromptDialog
 from gui.main_window_components.message_composer import MainWindowMessageComposerWidget
@@ -32,7 +32,7 @@ class MainWindow(QWidget):
         self.setObjectName("mainWindowRoot")
 
         self.chat_view: QWidget | None = None
-        self.contacts_and_friend_requests_view: QWidget | None = None
+        self.contact_related_detail_view: QWidget | None = None
         self._window_activation_changed_handlers: list[Callable[[], None]] = []
 
         self._build_ui()
@@ -60,7 +60,7 @@ class MainWindow(QWidget):
     def _build_sidebar(self, parent_splitter: QSplitter) -> None:
         self.sidebar = MainWindowSidebarWidget()
         self.sidebar.bind_messages_clicked(self.show_messages_section)
-        self.sidebar.bind_contacts_and_friend_requests_clicked(self.show_contacts_and_friend_requests_section)
+        self.sidebar.bind_contacts_and_friend_requests_clicked(self.show_contact_related_section)
         parent_splitter.addWidget(self.sidebar)
 
     def _build_list_and_detail_panes(self, parent_splitter: QSplitter) -> None:
@@ -70,7 +70,7 @@ class MainWindow(QWidget):
         self.detail_stack.setObjectName("detailStack")
 
         self._build_messages_section_panes()
-        self._build_contacts_and_friend_requests_section_panes()
+        self._build_contact_related_section_panes()
 
         parent_splitter.addWidget(self.list_stack)
         parent_splitter.addWidget(self.detail_stack)
@@ -80,10 +80,10 @@ class MainWindow(QWidget):
         self._set_list_widget(self.MESSAGES_SECTION, self.recent_contact_list_widget)
         self._set_detail_widget(self.MESSAGES_SECTION, self._build_chat_view_and_message_composer_container())
 
-    def _build_contacts_and_friend_requests_section_panes(self) -> None:
-        self.contact_and_friend_request_list_widget = MainWindowContactAndFriendRequestListWidget()
-        self._set_list_widget(self.CONTACTS_AND_FRIEND_REQUESTS_SECTION, self.contact_and_friend_request_list_widget)
-        self._set_detail_widget(self.CONTACTS_AND_FRIEND_REQUESTS_SECTION, self._build_contact_and_friend_request_detail_container())
+    def _build_contact_related_section_panes(self) -> None:
+        self.contact_related_list_widget = MainWindowContactRelatedListWidget()
+        self._set_list_widget(self.CONTACTS_AND_FRIEND_REQUESTS_SECTION, self.contact_related_list_widget)
+        self._set_detail_widget(self.CONTACTS_AND_FRIEND_REQUESTS_SECTION, self._build_contact_related_detail_container())
 
     def _set_list_widget(self, section: MainWindowSidebarSection, widget: QWidget) -> None:
         self.list_stack.insertWidget(int(section), widget)
@@ -116,13 +116,13 @@ class MainWindow(QWidget):
         container_layout.addWidget(self.message_composer, 0)
         return container
 
-    def _build_contact_and_friend_request_detail_container(self) -> QWidget:
+    def _build_contact_related_detail_container(self) -> QWidget:
         container = QWidget()
         container_layout = QVBoxLayout()
         container_layout.setContentsMargins(0, 0, 0, 0)
         container_layout.setSpacing(0)
         container.setLayout(container_layout)
-        self.contact_and_friend_request_detail_layout = container_layout
+        self.contact_related_detail_layout = container_layout
         return container
 
     def set_chat_view(self, chat_view: QWidget) -> None:
@@ -132,24 +132,47 @@ class MainWindow(QWidget):
         self.chat_view = chat_view
         self.chat_view_layout.addWidget(chat_view)
 
-    def set_contact_and_friend_request_detail_view(self, contact_and_friend_request_detail_view: QWidget) -> None:
-        if self.contacts_and_friend_requests_view is not None:
-            self.contact_and_friend_request_detail_layout.removeWidget(self.contacts_and_friend_requests_view)
-            self.contacts_and_friend_requests_view.setParent(None)
-        self.contacts_and_friend_requests_view = contact_and_friend_request_detail_view
-        self.contact_and_friend_request_detail_layout.addWidget(contact_and_friend_request_detail_view)
+    def set_contact_related_detail_view(self, contact_related_detail_view: QWidget) -> None:
+        if self.contact_related_detail_view is not None:
+            self.contact_related_detail_layout.removeWidget(self.contact_related_detail_view)
+            self.contact_related_detail_view.setParent(None)
+        self.contact_related_detail_view = contact_related_detail_view
+        self.contact_related_detail_layout.addWidget(contact_related_detail_view)
 
-    def set_recent_chat_list_contacts(self, contact_usernames: list[str], selected_contact: str = "", contact_unread_counts: dict[str, int] | None = None) -> None:
-        self.recent_contact_list_widget.set_contacts(contact_usernames, selected_contact, contact_unread_counts)
+    def set_recent_chat_list_contacts(
+        self,
+        contact_usernames: list[str],
+        selected_contact: str = "",
+        contact_unread_counts: dict[str, int] | None = None,
+        blocked_usernames: set[str] | None = None,
+    ) -> None:
+        self.recent_contact_list_widget.set_contacts(
+            contact_usernames,
+            selected_contact,
+            contact_unread_counts,
+            blocked_usernames,
+        )
  
-    def set_contact_and_friend_request_list(self, friend_request_texts: list[str], contact_usernames: list[str]) -> None:
-        self.contact_and_friend_request_list_widget.set_friend_requests_and_contacts(friend_request_texts, contact_usernames)
+    def set_contact_related_list(
+        self,
+        friend_request_texts: list[str],
+        contact_usernames: list[str],
+        blocked_contact_usernames: list[str] | None = None,
+    ) -> None:
+        self.contact_related_list_widget.set_contact_related_items(
+            friend_request_texts,
+            contact_usernames,
+            blocked_contact_usernames,
+        )
 
     def get_message_input_text(self) -> str:
         return self.message_composer.get_message_text()
 
     def clear_message_input(self) -> None:
         self.message_composer.clear_message_text()
+
+    def set_message_sending_enabled(self, enabled: bool, reason: str | None = None) -> None:
+        self.message_composer.set_message_sending_enabled(enabled, reason)
 
     def bind_recent_contact_list_search_changed(self, handler) -> None:
         self.recent_contact_list_widget.bind_search_changed(handler)
@@ -160,8 +183,14 @@ class MainWindow(QWidget):
     def bind_recent_contact_list_new_message_clicked(self, handler) -> None:
         self.recent_contact_list_widget.bind_new_message_clicked(handler)
 
-    def bind_contact_or_friend_request_selected(self, handler: Callable[[ContactAndFriendRequestListItemType, str], None]) -> None:
-        self.contact_and_friend_request_list_widget.bind_item_selected(handler)
+    def bind_recent_contact_list_context_menu_action(self, handler) -> None:
+        self.recent_contact_list_widget.bind_contact_context_menu_action(handler)
+
+    def bind_contact_related_item_selected(self, handler: Callable[[ContactRelatedListItemType, str], None]) -> None:
+        self.contact_related_list_widget.bind_item_selected(handler)
+
+    def get_selected_contact_related_item(self) -> tuple[ContactRelatedListItemType, str] | None:
+        return self.contact_related_list_widget.current_selection()
 
     def bind_send_message(self, handler) -> None:
         self.message_composer.bind_send_requested(handler)
@@ -188,6 +217,16 @@ class MainWindow(QWidget):
         )
         return confirm == QMessageBox.StandardButton.Yes
 
+    def confirm_block_contact(self, username: str) -> bool:
+        confirm = QMessageBox.question(
+            self,
+            "Block Contact",
+            f"Block {username}?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return confirm == QMessageBox.StandardButton.Yes
+
     def _show_section_and_sync_all_panes(self, section: MainWindowSidebarSection) -> None:
         self.sidebar.update_section_button_selection(section)
         self.list_stack.setCurrentIndex(int(section))
@@ -196,7 +235,7 @@ class MainWindow(QWidget):
     def show_messages_section(self) -> None:
         self._show_section_and_sync_all_panes(self.MESSAGES_SECTION)
 
-    def show_contacts_and_friend_requests_section(self) -> None:
+    def show_contact_related_section(self) -> None:
         self._show_section_and_sync_all_panes(self.CONTACTS_AND_FRIEND_REQUESTS_SECTION)
 
     def set_default_window_size(self) -> None:

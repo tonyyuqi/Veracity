@@ -33,7 +33,9 @@ class MainWindowContactDetailWidget(QWidget):
 
     def set_contact(self, username: str) -> None:
         self._username_label.setText(username)
-        self._send_messages_button.setEnabled(bool(username))
+        has_username = bool(username)
+        self._send_messages_button.setEnabled(has_username)
+        self._send_messages_button.setVisible(has_username)
 
     def bind_send_messages_clicked(self, handler: Callable[[str], None]) -> None:
         self._message_clicked_handler = handler

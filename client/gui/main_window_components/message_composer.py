@@ -5,6 +5,8 @@ from styles.icon_loader import load_icon
 
 
 class MainWindowMessageComposerWidget(QWidget):
+    _DEFAULT_PLACEHOLDER = "iMessage"
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("messageComposerContainer")
@@ -18,7 +20,7 @@ class MainWindowMessageComposerWidget(QWidget):
 
         self.message_input = QLineEdit()
         self.message_input.setObjectName("messageComposerInput")
-        self.message_input.setPlaceholderText("iMessage")
+        self.message_input.setPlaceholderText(self._DEFAULT_PLACEHOLDER)
         self.message_input.setClearButtonEnabled(False)
 
         self.send_button = QPushButton()
@@ -39,3 +41,14 @@ class MainWindowMessageComposerWidget(QWidget):
 
     def clear_message_text(self) -> None:
         self.message_input.clear()
+
+    def set_message_sending_enabled(self, enabled: bool, reason: str | None = None) -> None:
+        self.message_input.setEnabled(enabled)
+        self.send_button.setEnabled(enabled)
+        if enabled:
+            self.message_input.setPlaceholderText(self._DEFAULT_PLACEHOLDER)
+            self.send_button.setToolTip("Send message")
+            return
+        self.message_input.clear()
+        self.message_input.setPlaceholderText(reason or "Message sending is unavailable.")
+        self.send_button.setToolTip(reason or "Message sending is unavailable.")

@@ -416,6 +416,37 @@ QMenu#timedSelfDestructMenu::indicator {
     left: 7px;
 }
 
+QMenu#conversationContactContextMenu {
+    border: 1px solid #b8b8b8;
+    border-radius: 6px;
+    padding: 5px;
+    color: #1f1f1f;
+    background-color: #f6f6f6;
+}
+
+QMenu#conversationContactContextMenu::item {
+    min-width: 128px;
+    margin: 1px 0;
+    padding: 4px 14px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background-color: transparent;
+}
+
+QMenu#conversationContactContextMenu::item:selected {
+    border: 1px solid #5b8fd8;
+    color: #ffffff;
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 #7fb4ff,
+        stop: 1 #4f8fe6
+    );
+}
+
+QMenu#conversationContactContextMenu::item:disabled {
+    color: #8f8f8f;
+}
+
 QScrollArea#chatTimelineScroll {
     border: none;
     background-color: #eceff3;

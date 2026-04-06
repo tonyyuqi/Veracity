@@ -1,13 +1,16 @@
 from enum import IntEnum
 
+from collections.abc import Callable
+
 from PySide6.QtCore import Qt  # pyright: ignore[reportMissingImports]
 from PySide6.QtCore import QRect  # pyright: ignore[reportMissingImports]
-from PySide6.QtGui import QColor, QPainter  # pyright: ignore[reportMissingImports]
+from PySide6.QtGui import QAction, QColor, QPainter  # pyright: ignore[reportMissingImports]
 from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QHBoxLayout,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QPushButton,
     QSizePolicy,
     QStyledItemDelegate,
@@ -18,6 +21,7 @@ from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
 
 class RecentContactListItemDataRole(IntEnum):
     UNREAD_COUNT = int(Qt.ItemDataRole.UserRole)
+    IS_BLOCKED = int(Qt.ItemDataRole.UserRole) + 1
 
 
 class _RecentContactUnreadBadgeDelegate(QStyledItemDelegate):
@@ -49,6 +53,7 @@ class _RecentContactUnreadBadgeDelegate(QStyledItemDelegate):
 class MainWindowRecentContactListWidget(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self._contact_context_menu_handler: Callable[[str], None] | None = None
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -86,6 +91,8 @@ class MainWindowRecentContactListWidget(QWidget):
         self.contacts_list.setObjectName("conversationList")
         self.contacts_list.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.contacts_list.setItemDelegate(_RecentContactUnreadBadgeDelegate(self.contacts_list))
+        self.contacts_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.contacts_list.customContextMenuRequested.connect(self._show_contact_context_menu)
 
         layout.addWidget(search_container)
         layout.addWidget(self.contacts_list)
@@ -99,14 +106,25 @@ class MainWindowRecentContactListWidget(QWidget):
     def bind_new_message_clicked(self, handler) -> None:
         self.new_message_button.clicked.connect(handler)
 
-    def set_contacts(self, contact_names: list[str], selected_contact: str = "", unread_counts: dict[str, int] | None = None) -> None:
+    def bind_contact_context_menu_action(self, handler: Callable[[str], None]) -> None:
+        self._contact_context_menu_handler = handler
+
+    def set_contacts(
+        self,
+        contact_names: list[str],
+        selected_contact: str = "",
+        unread_counts: dict[str, int] | None = None,
+        blocked_usernames: set[str] | None = None,
+    ) -> None:
         self.contacts_list.clear()
         unread_count_map = unread_counts or {}
+        blocked_username_set = blocked_usernames or set()
         selected_row = -1
         for contact_name in contact_names:
             item = QListWidgetItem(contact_name)
             unread_count = max(0, int(unread_count_map.get(contact_name, 0)))
             item.setData(RecentContactListItemDataRole.UNREAD_COUNT, unread_count)
+            item.setData(RecentContactListItemDataRole.IS_BLOCKED, contact_name in blocked_username_set)
             self.contacts_list.addItem(item)
             if selected_contact and contact_name == selected_contact:
                 selected_row = self.contacts_list.count() - 1
@@ -116,3 +134,26 @@ class MainWindowRecentContactListWidget(QWidget):
 
     def get_search_text(self) -> str:
         return self.search_input.text()
+
+    def _show_contact_context_menu(self, position) -> None:
+        item = self.contacts_list.itemAt(position)
+        if item is None:
+            return
+        contact_username = item.text().strip()
+        if not contact_username:
+            return
+
+        menu = QMenu(self.contacts_list)
+        menu.setObjectName("conversationContactContextMenu")
+        add_contact_action = QAction("Add as contact", menu)
+        add_contact_action.setEnabled(False)
+        menu.addAction(add_contact_action)
+
+        is_blocked = bool(item.data(RecentContactListItemDataRole.IS_BLOCKED))
+        block_toggle_action = QAction("Unblock" if is_blocked else "Block", menu)
+        if self._contact_context_menu_handler is not None:
+            block_toggle_action.triggered.connect(
+                lambda _checked=False, username=contact_username: self._contact_context_menu_handler(username)
+            )
+        menu.addAction(block_toggle_action)
+        menu.exec(self.contacts_list.viewport().mapToGlobal(position))

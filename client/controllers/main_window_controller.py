@@ -1,6 +1,7 @@
 from controllers.contacts_controller import ContactsController
 from controllers.messaging_controller import MessagingController
 from gui.main_window import MainWindow
+from services.blocking_service import BlockingService
 
 
 class MainWindowController:
@@ -10,8 +11,15 @@ class MainWindowController:
         contacts_controller: ContactsController = None,
         messaging_controller: MessagingController = None,
     ) -> None:
-        self.contacts_controller = contacts_controller or ContactsController(logged_in_username=logged_in_username)
-        self.messaging_controller = messaging_controller or MessagingController(logged_in_username=logged_in_username)
+        blocking_service = BlockingService(logged_in_username=logged_in_username)
+        self.contacts_controller = contacts_controller or ContactsController(
+            logged_in_username=logged_in_username,
+            blocking_service=blocking_service,
+        )
+        self.messaging_controller = messaging_controller or MessagingController(
+            logged_in_username=logged_in_username,
+            blocking_service=blocking_service,
+        )
         self.main_window: MainWindow | None = None
 
     def bind(self, main_window: MainWindow) -> None:

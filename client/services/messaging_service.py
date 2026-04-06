@@ -13,6 +13,7 @@ from models.envelope import (
 )
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from protocol.messaging_protocol import MessagingProtocol
+from services.blocking_service import BlockingService
 from storage.envelope_store import EnvelopeStore
 from storage.recent_contact_store import RecentContactStore
 
@@ -22,11 +23,13 @@ class MessagingService:
         self,
         logged_in_username: str = "",
         messaging_protocol: MessagingProtocol | None = None,
+        blocking_service: BlockingService | None = None,
         envelope_store: EnvelopeStore | None = None,
         recent_contact_store: RecentContactStore | None = None,
     ) -> None:
         self._logged_in_username = logged_in_username
         self._messaging_protocol = messaging_protocol or MessagingProtocol(logged_in_username)
+        self._blocking_service = blocking_service or BlockingService(logged_in_username=logged_in_username)
         self._envelope_store = envelope_store or EnvelopeStore()
         self._recent_contact_store = recent_contact_store or RecentContactStore()
         self._recent_contact_usernames: set[str] = set()
@@ -108,7 +111,7 @@ class MessagingService:
         if not contact_username or not self.can_send_message(message_text):
             return False
         normalized_username = contact_username.strip()
-        if not normalized_username:
+        if not normalized_username or self._blocking_service.is_blocked(normalized_username):
             return False
         sent_at = datetime.now()
         ttl, expire_at = self._build_message_expiration(normalized_username, sent_at)
@@ -195,7 +198,7 @@ class MessagingService:
 
     def _handle_incoming_message(self, username: str, message: ChatMessageEnvelope) -> None:
         normalized_username = self._normalize_username(username)
-        if normalized_username is None:
+        if normalized_username is None or self._blocking_service.is_blocked(normalized_username):
             return
         self._persist_incoming_envelope(message)
         self._refresh_recent_contact(normalized_username)
