@@ -24,10 +24,12 @@ from gui.main_window_components.sidebar_widget import MainWindowSidebarSection, 
 class MainWindow(QWidget):
     MESSAGES_SECTION = MainWindowSidebarSection.MESSAGES
     CONTACTS_AND_FRIEND_REQUESTS_SECTION = MainWindowSidebarSection.CONTACTS_AND_FRIEND_REQUESTS
+    BASE_WINDOW_TITLE = "Veracity Messenger"
 
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Veracity Messenger")
+        self._logged_in_username = ""
+        self._update_window_title()
         self.resize(1200, 760)
         self.setObjectName("mainWindowRoot")
 
@@ -171,6 +173,10 @@ class MainWindow(QWidget):
     def clear_message_input(self) -> None:
         self.message_composer.clear_message_text()
 
+    def set_logged_in_username(self, username: str) -> None:
+        self._logged_in_username = username.strip()
+        self._update_window_title()
+
     def set_message_sending_enabled(self, enabled: bool, reason: str | None = None) -> None:
         self.message_composer.set_message_sending_enabled(enabled, reason)
 
@@ -237,6 +243,12 @@ class MainWindow(QWidget):
 
     def show_contact_related_section(self) -> None:
         self._show_section_and_sync_all_panes(self.CONTACTS_AND_FRIEND_REQUESTS_SECTION)
+
+    def _update_window_title(self) -> None:
+        if self._logged_in_username:
+            self.setWindowTitle(f"{self.BASE_WINDOW_TITLE} (logged in as: @{self._logged_in_username})")
+            return
+        self.setWindowTitle(self.BASE_WINDOW_TITLE)
 
     def set_default_window_size(self) -> None:
         target_screen = self.screen() or QApplication.primaryScreen()
