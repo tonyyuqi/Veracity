@@ -6,7 +6,7 @@ from gui.main_window_components.chat_view import MainWindowChatView
 from gui.main_window import MainWindow
 from gui.main_window_components.recent_contact_list import RecentContactContextMenuAction
 from models.chat_message_status import ChatMessageStatus
-from models.envelope import ChatMessageEnvelope, DestructTimerUpdateEnvelope, TimestampEnvelope
+from models.envelope import ChatMessageEnvelope, DestructTimerUpdateEnvelope, MessageRejectedEnvelope, TimestampEnvelope
 from services.blocking_service import BlockingService
 from services.contacts_service import ContactsService
 from services.message_destruction_service import MessageDestructionService
@@ -17,6 +17,7 @@ from utils.datetime_utils import DatetimeUtils
 
 class MessagingController(QObject):
     _incoming_message_signal = Signal(str, object)
+    _incoming_message_rejected_signal = Signal(str, object)
     _message_status_signal = Signal(str, object)
     _destruct_timer_update_signal = Signal(str, object)
 
@@ -48,6 +49,10 @@ class MessagingController(QObject):
             self._refresh_ui_for_incoming_message,
             Qt.ConnectionType.QueuedConnection,
         )
+        self._incoming_message_rejected_signal.connect(
+            self._refresh_ui_for_incoming_message_rejected,
+            Qt.ConnectionType.QueuedConnection,
+        )
         self._message_status_signal.connect(
             self._handle_message_status_update,
             Qt.ConnectionType.QueuedConnection,
@@ -63,6 +68,7 @@ class MessagingController(QObject):
         self.main_window = main_window
         self._ensure_message_expiration_timer()
         self.messaging_service.subscribe_to_incoming_messages(self._enqueue_incoming_message_update)
+        self.messaging_service.subscribe_to_incoming_message_rejections(self._enqueue_incoming_message_rejected_update)
         self.messaging_service.subscribe_to_message_status_updates(self._enqueue_message_status_update)
         self.messaging_service.subscribe_to_message_destruct_timer_updates(self._enqueue_destruct_timer_update)
         self.messaging_service.retrieve_all_recent_contact_usernames()
@@ -85,6 +91,9 @@ class MessagingController(QObject):
     def _enqueue_incoming_message_update(self, username: str, message: ChatMessageEnvelope) -> None:
         self._incoming_message_signal.emit(username, message)
 
+    def _enqueue_incoming_message_rejected_update(self, username: str, rejection: MessageRejectedEnvelope) -> None:
+        self._incoming_message_rejected_signal.emit(username, rejection)
+
     def _enqueue_message_status_update(self, message_id: str, status: ChatMessageStatus) -> None:
         self._message_status_signal.emit(message_id, status)
 
@@ -102,6 +111,17 @@ class MessagingController(QObject):
     def _handle_message_status_update(self, message_id: str, status: ChatMessageStatus) -> None:
         if self.chat_view is not None:
             self.chat_view.update_message_status(message_id, status)
+
+    @Slot(str, object)
+    def _refresh_ui_for_incoming_message_rejected(self, username: str, rejection: MessageRejectedEnvelope) -> None:
+        if self.main_window is None:
+            return
+        self._refresh_recent_contact_list()
+        if self.chat_view is None or username != self._selected_contact_username:
+            return
+        self.chat_view.update_message_status(rejection.rejected_msg_id, ChatMessageStatus.REJECTED)
+        self.chat_view.add_message_rejected_mark(rejection)
+        QTimer.singleShot(0, self.chat_view.scroll_to_bottom)
 
     @Slot(str, object)
     def _handle_message_destruct_timer_update(self, username: str, option: MessageDestructTimerOption) -> None:
@@ -146,8 +166,10 @@ class MessagingController(QObject):
                 continue
             if isinstance(item, DestructTimerUpdateEnvelope):
                 self.chat_view.add_destruct_timer_update_mark(item)
-        self.chat_view.add_bottom_spacing()
-        self.chat_view.scroll_to_bottom()
+                continue
+            if isinstance(item, MessageRejectedEnvelope):
+                self.chat_view.add_message_rejected_mark(item)
+        QTimer.singleShot(0, self.chat_view.scroll_to_bottom)
         self._update_message_sending_state()
         self._sync_visible_messages_as_read()
         self._schedule_next_message_expiration()

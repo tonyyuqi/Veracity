@@ -7,6 +7,7 @@ from models.chat_message_status import ChatMessageStatus
 from models.envelope import (
     BaseEnvelope,
     EnvelopeType,
+    MessageRejectedEnvelope,
     TemporarilyUseOnlyEnvelope
 )
 from models.message_destruct_timer_option import MessageDestructTimerOption
@@ -77,6 +78,11 @@ class EnvelopeProtocol:
                 if raw_new_timer is None
                 else MessageDestructTimerOption(int(raw_new_timer))
             )
+            return decoded
+
+        if envelope_type == EnvelopeType.MESSAGE_REJECTED:
+            decoded["sent_at"] = datetime.fromisoformat(decoded["sent_at"])
+            decoded["rejected_msg_id"] = str(decoded.get("rejected_msg_id", ""))
             return decoded
 
         return decoded

@@ -11,6 +11,7 @@ from models.envelope import (
     ChatMessageEnvelope,
     DestructTimerUpdateEnvelope,
     EnvelopeType,
+    MessageRejectedEnvelope,
     StorageRequiredEnvelope,
 )
 from models.message_destruct_timer_option import MessageDestructTimerOption
@@ -18,6 +19,7 @@ from storage.database_types import (
     ChatMessageEnvelopeRow,
     DatabaseBase,
     DestructTimerUpdateEnvelopeRow,
+    MessageRejectedEnvelopeRow,
     StorageRequiredEnvelopeTimelineRow,
 )
 from storage.local_database import Database
@@ -88,6 +90,30 @@ class EnvelopeStore:
                     sent_at=envelope.sent_at,
                     envelope_payload_id=update_row.id,
                 ))
+            elif isinstance(envelope, MessageRejectedEnvelope):
+                rejected_row = MessageRejectedEnvelopeRow(
+                    sealed_rejected_msg_id=self._cipher.seal_text(
+                        envelope.rejected_msg_id,
+                        context=self._field_context(
+                            owner_username=owner_username,
+                            envelope_type=EnvelopeType.MESSAGE_REJECTED,
+                            field_name="rejected_msg_id",
+                            sender=envelope.sender,
+                            receiver=envelope.receiver,
+                            sent_at=envelope.sent_at,
+                        ),
+                    ),
+                )
+                session.add(rejected_row)
+                session.flush()
+                session.add(StorageRequiredEnvelopeTimelineRow(
+                    owner_username=owner_username,
+                    envelope_type=EnvelopeType.MESSAGE_REJECTED.value,
+                    sender=envelope.sender,
+                    receiver=envelope.receiver,
+                    sent_at=envelope.sent_at,
+                    envelope_payload_id=rejected_row.id,
+                ))
             else:
                 raise TypeError("envelope should be a StorageRequiredEnvelope instance.")
 
@@ -115,6 +141,18 @@ class EnvelopeStore:
                 .filter(
                     StorageRequiredEnvelopeTimelineRow.owner_username == owner_username,
                     StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.DESTRUCT_TIMER_UPDATE.value,
+                )
+                .all()
+            )
+            message_rejected_rows = (
+                session.query(StorageRequiredEnvelopeTimelineRow, MessageRejectedEnvelopeRow)
+                .join(
+                    MessageRejectedEnvelopeRow,
+                    MessageRejectedEnvelopeRow.id == StorageRequiredEnvelopeTimelineRow.envelope_payload_id,
+                )
+                .filter(
+                    StorageRequiredEnvelopeTimelineRow.owner_username == owner_username,
+                    StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.MESSAGE_REJECTED.value,
                 )
                 .all()
             )
@@ -167,6 +205,26 @@ class EnvelopeStore:
                         )
                     ),
                     sent_at=timeline_row.sent_at,
+                ),
+            ))
+        for timeline_row, message_rejected_row in message_rejected_rows:
+            timeline_items.append((
+                timeline_row.id,
+                MessageRejectedEnvelope(
+                    sender=timeline_row.sender,
+                    receiver=timeline_row.receiver,
+                    sent_at=timeline_row.sent_at,
+                    rejected_msg_id=self._cipher.open_text(
+                        message_rejected_row.sealed_rejected_msg_id,
+                        context=self._field_context(
+                            owner_username=owner_username,
+                            envelope_type=EnvelopeType.MESSAGE_REJECTED,
+                            field_name="rejected_msg_id",
+                            sender=timeline_row.sender,
+                            receiver=timeline_row.receiver,
+                            sent_at=timeline_row.sent_at,
+                        ),
+                    ),
                 ),
             ))
 

@@ -22,6 +22,7 @@ class EnvelopeType(StrEnum):
     CHAT_MESSAGE = "chat_message"
     READ_ACK = "read_ack"
     DESTRUCT_TIMER_UPDATE = "destruct_timer_update"
+    MESSAGE_REJECTED = "message_rejected"
     TIMESTAMP = "timestamp"
 
     @staticmethod
@@ -30,6 +31,7 @@ class EnvelopeType(StrEnum):
             EnvelopeType.CHAT_MESSAGE: ChatMessageEnvelope,
             EnvelopeType.READ_ACK: ReadAckEnvelope,
             EnvelopeType.DESTRUCT_TIMER_UPDATE: DestructTimerUpdateEnvelope,
+            EnvelopeType.MESSAGE_REJECTED: MessageRejectedEnvelope,
         }
 
     @classmethod
@@ -85,6 +87,15 @@ class ReadAckEnvelope(BaseEnvelope):
 @dataclass
 class DestructTimerUpdateEnvelope(StorageRequiredEnvelope):
     new_timer: MessageDestructTimerOption
+
+
+@dataclass
+class MessageRejectedEnvelope(StorageRequiredEnvelope):
+    rejected_msg_id: str
+
+    @property
+    def display_text(self) -> str:
+        return "You are not in the recipient's contacts and cannot send more messages."
 
 
 @dataclass

@@ -7,6 +7,7 @@ from models.chat_message_status import ChatMessageStatus
 from models.envelope import (
     ChatMessageEnvelope,
     DestructTimerUpdateEnvelope,
+    MessageRejectedEnvelope,
     ReadAckEnvelope,
     TimestampEnvelope,
     StorageRequiredEnvelope,
@@ -34,11 +35,13 @@ class MessagingService:
         self._recent_contact_store = recent_contact_store or RecentContactStore()
         self._recent_contact_usernames: set[str] = set()
         self._incoming_message_callbacks: list[Callable[[str, ChatMessageEnvelope], None]] = []
+        self._incoming_message_rejection_callbacks: list[Callable[[str, MessageRejectedEnvelope], None]] = []
         self._message_status_callbacks: list[Callable[[str, ChatMessageStatus], None]] = []
         self._destruct_timer_update_callbacks: list[Callable[[str, MessageDestructTimerOption], None]] = []
         self._messaging_protocol.subscribe_to_incoming_messages(self._handle_incoming_message)
         self._messaging_protocol.subscribe_to_incoming_destruct_timer_updates(self._handle_incoming_destruct_timer_update)
         self._messaging_protocol.subscribe_to_incoming_read_acks(self._handle_incoming_read_ack)
+        self._messaging_protocol.subscribe_to_incoming_message_rejections(self._handle_incoming_message_rejected)
         self._messaging_protocol.subscribe_to_incoming_message_status_updates(self._handle_incoming_message_status_update)
 
     # MARK: controller layer query interfaces
@@ -198,7 +201,10 @@ class MessagingService:
 
     def _handle_incoming_message(self, username: str, message: ChatMessageEnvelope) -> None:
         normalized_username = self._normalize_username(username)
-        if normalized_username is None or self._blocking_service.is_blocked(normalized_username):
+        if normalized_username is None:
+            return
+        if self._blocking_service.is_blocked(normalized_username):
+            self._send_message_rejection(normalized_username, message.msg_id)
             return
         self._persist_incoming_envelope(message)
         self._refresh_recent_contact(normalized_username)
@@ -220,6 +226,19 @@ class MessagingService:
         if self._envelope_store.update_chat_message_status(self._logged_in_username, read_ack.msg_id, ChatMessageStatus.READ):
             self._notify_message_status_updated(read_ack.msg_id, ChatMessageStatus.READ)
 
+    def _handle_incoming_message_rejected(self, username: str, rejection: MessageRejectedEnvelope) -> None:
+        normalized_username = self._normalize_username(username)
+        if normalized_username is None:
+            return
+        self._persist_incoming_envelope(rejection)
+        self._refresh_recent_contact(normalized_username)
+        self._envelope_store.update_chat_message_status(
+            self._logged_in_username,
+            rejection.rejected_msg_id,
+            ChatMessageStatus.REJECTED,
+        )
+        self._notify_incoming_message_rejection(normalized_username, rejection)
+
     def _handle_incoming_message_status_update(self, message_id: str, status: ChatMessageStatus) -> None:
         self._notify_message_status_updated(message_id, status)
 
@@ -235,6 +254,10 @@ class MessagingService:
         for callback in list(self._destruct_timer_update_callbacks):
             callback(username, option)
 
+    def _notify_incoming_message_rejection(self, username: str, rejection: MessageRejectedEnvelope) -> None:
+        for callback in list(self._incoming_message_rejection_callbacks):
+            callback(username, rejection)
+
     # MARK: controller layer callback registration
 
     def subscribe_to_incoming_messages(self, callback: Callable[[str, ChatMessageEnvelope], None]) -> None:
@@ -249,6 +272,10 @@ class MessagingService:
         if callback not in self._message_status_callbacks:
             self._message_status_callbacks.append(callback)
 
+    def subscribe_to_incoming_message_rejections(self, callback: Callable[[str, MessageRejectedEnvelope], None]) -> None:
+        if callback not in self._incoming_message_rejection_callbacks:
+            self._incoming_message_rejection_callbacks.append(callback)
+
     # MARK: helpers
 
     def _persist_incoming_envelope(self, envelope: StorageRequiredEnvelope) -> None:
@@ -262,6 +289,19 @@ class MessagingService:
     def _refresh_recent_contact(self, username: str) -> None:
         self._recent_contact_store.upsert_recent_contact(self._logged_in_username, username)
         self._recent_contact_usernames.add(username)
+
+    def _send_message_rejection(self, username: str, rejected_msg_id: str) -> None:
+        if not rejected_msg_id:
+            return
+        self._messaging_protocol.send_message_rejected(
+            username,
+            MessageRejectedEnvelope(
+                sender=self._logged_in_username,
+                receiver=username,
+                sent_at=datetime.now(),
+                rejected_msg_id=rejected_msg_id,
+            ),
+        )
 
     def _normalize_username(self, username: str) -> str | None:
         normalized_username = username.strip()

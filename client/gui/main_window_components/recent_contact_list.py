@@ -59,7 +59,9 @@ class MainWindowRecentContactListWidget(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._contact_context_menu_handler: Callable[[RecentContactContextMenuAction, str], None] | None = None
+        self._contact_selection_changed_handler: Callable[[str], None] | None = None
         self._is_contact_handler: Callable[[str], bool] | None = None
+        self._is_refreshing_contact_list = False
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -107,7 +109,8 @@ class MainWindowRecentContactListWidget(QWidget):
         self.search_input.textChanged.connect(handler)
 
     def bind_contact_selected(self, handler) -> None:
-        self.contacts_list.currentTextChanged.connect(handler)
+        self._contact_selection_changed_handler = handler
+        self.contacts_list.currentTextChanged.connect(self._notify_contact_selection_changed)
 
     def bind_new_message_clicked(self, handler) -> None:
         self.new_message_button.clicked.connect(handler)
@@ -125,6 +128,7 @@ class MainWindowRecentContactListWidget(QWidget):
         unread_counts: dict[str, int] | None = None,
         blocked_usernames: set[str] | None = None,
     ) -> None:
+        self._is_refreshing_contact_list = True
         self.contacts_list.clear()
         unread_count_map = unread_counts or {}
         blocked_username_set = blocked_usernames or set()
@@ -138,8 +142,11 @@ class MainWindowRecentContactListWidget(QWidget):
             if selected_contact and contact_name == selected_contact:
                 selected_row = self.contacts_list.count() - 1
 
-        if self.contacts_list.count() > 0:
-            self.contacts_list.setCurrentRow(selected_row if selected_row >= 0 else 0)
+        if selected_row >= 0:
+            self.contacts_list.setCurrentRow(selected_row)
+        else:
+            self.contacts_list.setCurrentRow(-1)
+        self._is_refreshing_contact_list = False
 
     def get_search_text(self) -> str:
         return self.search_input.text()
@@ -180,3 +187,8 @@ class MainWindowRecentContactListWidget(QWidget):
             )
         menu.addAction(block_toggle_action)
         menu.exec(self.contacts_list.viewport().mapToGlobal(position))
+
+    def _notify_contact_selection_changed(self, username: str) -> None:
+        if self._is_refreshing_contact_list or self._contact_selection_changed_handler is None:
+            return
+        self._contact_selection_changed_handler(username)

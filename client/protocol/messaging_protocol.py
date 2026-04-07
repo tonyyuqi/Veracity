@@ -3,7 +3,14 @@ from __future__ import annotations
 from typing import Callable
 
 from models.chat_message_status import ChatMessageStatus
-from models.envelope import BaseEnvelope, ChatMessageEnvelope, DestructTimerUpdateEnvelope, ReadAckEnvelope, StorageRequiredEnvelope
+from models.envelope import (
+    BaseEnvelope,
+    ChatMessageEnvelope,
+    DestructTimerUpdateEnvelope,
+    MessageRejectedEnvelope,
+    ReadAckEnvelope,
+    StorageRequiredEnvelope,
+)
 from network.messaging_api import MessagingAPI, SendPacketResult
 from protocol.secure_messaging_protocol import SecureMessagingProtocol
 
@@ -31,6 +38,7 @@ class MessagingProtocol:
         self._incoming_message_callbacks: list[Callable[[str, ChatMessageEnvelope], None]] = []
         self._incoming_destruct_timer_update_callbacks: list[Callable[[str, DestructTimerUpdateEnvelope], None]] = []
         self._incoming_read_ack_callbacks: list[Callable[[str, ReadAckEnvelope], None]] = []
+        self._incoming_message_rejected_callbacks: list[Callable[[str, MessageRejectedEnvelope], None]] = []
         self._message_status_callbacks: list[Callable[[str, ChatMessageStatus], None]] = []
         self._secure_messaging_protocol.subscribe_to_incoming_envelopes(self._on_incoming_envelope)
         self._api.subscribe_message_status_callback(self._on_network_message_status_changed)
@@ -78,6 +86,9 @@ class MessagingProtocol:
     def send_read_ack(self, username: str, read_ack: ReadAckEnvelope) -> bool:
         return self._send_base_envelope(username, read_ack).submitted
 
+    def send_message_rejected(self, username: str, rejection: MessageRejectedEnvelope) -> bool:
+        return self._send_base_envelope(username, rejection).submitted
+
     def _send_base_envelope(self, username: str, envelope: BaseEnvelope) -> SendPacketResult:
         return self._secure_messaging_protocol.send_envelope(username, envelope)
 
@@ -102,6 +113,10 @@ class MessagingProtocol:
         if callback not in self._message_status_callbacks:
             self._message_status_callbacks.append(callback)
 
+    def subscribe_to_incoming_message_rejections(self, callback: Callable[[str, MessageRejectedEnvelope], None]) -> None:
+        if callback not in self._incoming_message_rejected_callbacks:
+            self._incoming_message_rejected_callbacks.append(callback)
+
     # MARK: network layer event handlers
 
     def _on_incoming_envelope(self, username: str, envelope: BaseEnvelope) -> None:
@@ -111,6 +126,8 @@ class MessagingProtocol:
             self._notify_incoming_destruct_timer_update(username, envelope)
         elif isinstance(envelope, ReadAckEnvelope):
             self._notify_incoming_read_ack(username, envelope)
+        elif isinstance(envelope, MessageRejectedEnvelope):
+            self._notify_incoming_message_rejected(username, envelope)
 
     def _on_network_message_status_changed(self, message_id: str, status: str | ChatMessageStatus) -> None:
         normalized_status = ChatMessageStatus(str(status))
@@ -128,3 +145,7 @@ class MessagingProtocol:
     def _notify_incoming_read_ack(self, username: str, read_ack: ReadAckEnvelope) -> None:
         for callback in list(self._incoming_read_ack_callbacks):
             callback(username, read_ack)
+
+    def _notify_incoming_message_rejected(self, username: str, rejection: MessageRejectedEnvelope) -> None:
+        for callback in list(self._incoming_message_rejected_callbacks):
+            callback(username, rejection)

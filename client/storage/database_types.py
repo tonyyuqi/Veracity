@@ -130,6 +130,12 @@ class DestructTimerUpdateEnvelopeRow(DatabaseBase):
     sealed_new_timer: Mapped[str] = mapped_column(Text, nullable=False)
 
 
+class MessageRejectedEnvelopeRow(DatabaseBase):
+    __tablename__ = "message_rejected_envelopes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    sealed_rejected_msg_id: Mapped[str] = mapped_column(Text, nullable=False)
+
+
 class RecentContactRow(DatabaseBase):
     __tablename__ = "recent_contacts"
     owner_username: Mapped[str] = mapped_column(String, primary_key=True)

@@ -469,6 +469,14 @@ QLabel#chatDestructTimerUpdateMark {
     background-color: rgba(255, 255, 255, 0.68);
 }
 
+QLabel#chatRejectedMark {
+    padding: 2px 8px;
+    border-radius: 7px;
+    font-size: 11px;
+    color: #b33a3a;
+    background-color: rgba(255, 228, 228, 0.92);
+}
+
 QLabel#chatBubbleIncoming {
     padding: 7px 11px;
     border: 1px solid #d3d4d8;
@@ -485,10 +493,25 @@ QLabel#chatBubbleOutgoing {
     background-color: #5f9ff7;
 }
 
+QLabel#chatBubbleOutgoingRejected {
+    padding: 7px 11px;
+    border: 1px solid #d56a6a;
+    border-radius: 14px;
+    color: #ffffff;
+    background-color: #d95a5a;
+}
+
 QLabel#chatMessageStatus {
     padding: 0 4px;
     font-size: 11px;
     color: #999999;
+    background-color: transparent;
+}
+
+QLabel#chatMessageStatusRejected {
+    padding: 0 4px;
+    font-size: 11px;
+    color: #c54b4b;
     background-color: transparent;
 }
 

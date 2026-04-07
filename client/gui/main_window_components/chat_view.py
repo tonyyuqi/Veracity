@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer  # pyright: ignore[reportMissingImports]
+from PySide6.QtCore import QPoint, QRect, QSize, Qt  # pyright: ignore[reportMissingImports]
 from PySide6.QtGui import QAction, QActionGroup  # pyright: ignore[reportMissingImports]
 from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QFrame,
@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QWidget,
 )
 from models.chat_message_status import ChatMessageStatus
-from models.envelope import TimestampEnvelope, ChatMessageEnvelope, DestructTimerUpdateEnvelope
+from models.envelope import TimestampEnvelope, ChatMessageEnvelope, DestructTimerUpdateEnvelope, MessageRejectedEnvelope
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from styles.icon_loader import load_icon
 from utils.datetime_utils import DatetimeUtils
@@ -25,6 +25,8 @@ from utils.datetime_utils import DatetimeUtils
 class MessageRowRef:
     row: QWidget
     is_incoming: bool
+    bubble: QLabel | None = None
+    status_label: QLabel | None = None
 
 
 class MainWindowChatView(QWidget):
@@ -84,6 +86,7 @@ class MainWindowChatView(QWidget):
         self.timeline_layout = QVBoxLayout()
         self.timeline_layout.setContentsMargins(16, 14, 16, 14)
         self.timeline_layout.setSpacing(8)
+        self.timeline_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         timeline_content.setLayout(self.timeline_layout)
 
         self._status_labels: dict[str, QLabel] = {}
@@ -153,20 +156,7 @@ class MainWindowChatView(QWidget):
 
     def add_timestamp(self, timestamp: TimestampEnvelope) -> None:
         text = DatetimeUtils.format_timestamp_text_for_chats(timestamp.timestamp)
-        timestamp_label = QLabel(text)
-        timestamp_label.setObjectName("chatTimestamp")
-
-        row = QWidget()
-        row.setObjectName("chatRow")
-        row_layout = QHBoxLayout()
-        row_layout.setContentsMargins(0, 4, 0, 4)
-        row_layout.setSpacing(0)
-        row.setLayout(row_layout)
-        row_layout.addStretch(1)
-        row_layout.addWidget(timestamp_label, 0)
-        row_layout.addStretch(1)
-
-        self.timeline_layout.addWidget(row)
+        self._add_center_mark(text, "chatTimestamp", 4)
 
     def add_destruct_timer_update_mark(self, msg: DestructTimerUpdateEnvelope) -> None:
         option = msg.new_timer
@@ -174,20 +164,10 @@ class MainWindowChatView(QWidget):
             display_text = f"Self-destruct timer set to {option.label}"
         else:
             display_text = "Self-destruct timer turned off"
-        destruct_timer_update_mark_label = QLabel(display_text)
-        destruct_timer_update_mark_label.setObjectName("chatDestructTimerUpdateMark")
+        self._add_center_mark(display_text, "chatDestructTimerUpdateMark", 6)
 
-        row = QWidget()
-        row.setObjectName("chatRow")
-        row_layout = QHBoxLayout()
-        row_layout.setContentsMargins(0, 6, 0, 6)
-        row_layout.setSpacing(0)
-        row.setLayout(row_layout)
-        row_layout.addStretch(1)
-        row_layout.addWidget(destruct_timer_update_mark_label, 0)
-        row_layout.addStretch(1)
-
-        self.timeline_layout.addWidget(row)
+    def add_message_rejected_mark(self, rejection: MessageRejectedEnvelope) -> None:
+        self._add_center_mark(rejection.display_text, "chatRejectedMark", 6)
 
     def add_message(self, msg: ChatMessageEnvelope, is_outgoing: bool) -> None:
         message_text = str(msg.message_text or "")
@@ -212,10 +192,15 @@ class MainWindowChatView(QWidget):
 
         if is_outgoing:
             status_label = QLabel(status)
-            status_label.setObjectName("chatMessageStatus")
+            status_label.setObjectName(
+                "chatMessageStatusRejected" if msg.status == ChatMessageStatus.REJECTED else "chatMessageStatus"
+            )
             status_label.setAlignment(Qt.AlignmentFlag.AlignRight)
             if message_id:
                 self._status_labels[message_id] = status_label
+            if msg.status == ChatMessageStatus.REJECTED:
+                bubble.setObjectName("chatBubbleOutgoingRejected")
+                bubble.ensurePolished()
 
             bubble_column = QVBoxLayout()
             bubble_column.setContentsMargins(0, 0, 0, 0)
@@ -233,6 +218,8 @@ class MainWindowChatView(QWidget):
             self._message_rows_by_id[message_id] = MessageRowRef(
                 row=row,
                 is_incoming=not is_outgoing,
+                bubble=bubble,
+                status_label=status_label if is_outgoing else None,
             )
         self.timeline_layout.addWidget(row)
 
@@ -240,6 +227,10 @@ class MainWindowChatView(QWidget):
         status_label = self._status_labels.get(message_id)
         if status_label is not None:
             status_label.setText(new_status.display_text)
+        row_ref = self._message_rows_by_id.get(message_id)
+        if row_ref is None or row_ref.is_incoming or row_ref.bubble is None:
+            return
+        self._apply_outgoing_message_status_style(row_ref.bubble, row_ref.status_label, new_status)
 
     def visible_incoming_message_ids(self) -> list[str]:
         viewport = self.timeline_scroll.viewport()
@@ -257,15 +248,49 @@ class MainWindowChatView(QWidget):
         row_rect_in_viewport = QRect(top_left, row.size())
         return viewport_rect.intersects(row_rect_in_viewport)
 
-    def add_bottom_spacing(self) -> None:
-        self.timeline_layout.addStretch(1)
-
     def scroll_to_bottom(self) -> None:
+        timeline_content = self.timeline_scroll.widget()
+        if timeline_content is not None:
+            timeline_content.adjustSize()
+        self.timeline_layout.activate()
         scroll_bar = self.timeline_scroll.verticalScrollBar()
         scroll_bar.setValue(scroll_bar.maximum())
-        scroll_bar.rangeChanged.connect(
-            lambda _minimum, maximum, sb=scroll_bar: sb.setValue(maximum),
-            Qt.ConnectionType.SingleShotConnection,
+
+    def _add_center_mark(self, text: str, object_name: str, vertical_margin: int) -> None:
+        mark_label = QLabel(text)
+        mark_label.setObjectName(object_name)
+
+        row = QWidget()
+        row.setObjectName("chatRow")
+        row_layout = QHBoxLayout()
+        row_layout.setContentsMargins(0, vertical_margin, 0, vertical_margin)
+        row_layout.setSpacing(0)
+        row.setLayout(row_layout)
+        row_layout.addStretch(1)
+        row_layout.addWidget(mark_label, 0)
+        row_layout.addStretch(1)
+        self.timeline_layout.addWidget(row)
+
+    def _apply_outgoing_message_status_style(
+        self,
+        bubble: QLabel,
+        status_label: QLabel | None,
+        status: ChatMessageStatus,
+    ) -> None:
+        self._repolish_widget_object_name(
+            bubble,
+            "chatBubbleOutgoingRejected" if status == ChatMessageStatus.REJECTED else "chatBubbleOutgoing",
         )
-        # Wait one loop so Qt can update layout first.
-        QTimer.singleShot(0, lambda: scroll_bar.setValue(scroll_bar.maximum()))
+        if status_label is not None:
+            self._repolish_widget_object_name(
+                status_label,
+                "chatMessageStatusRejected" if status == ChatMessageStatus.REJECTED else "chatMessageStatus",
+            )
+
+    @staticmethod
+    def _repolish_widget_object_name(widget: QWidget, object_name: str) -> None:
+        widget.setObjectName(object_name)
+        style = widget.style()
+        style.unpolish(widget)
+        style.polish(widget)
+        widget.update()
