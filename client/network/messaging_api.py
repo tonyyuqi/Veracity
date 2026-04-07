@@ -41,9 +41,6 @@ class MessagingAPI(BaseAPI):
     def request_contact_messages_by_username_from_server(self, username: str) -> list[dict[str, object]]:
         pass
 
-    def create_recent_chat_for_contact_if_not_exists(self, username: str) -> None:
-        pass
-
     def send_packet_to_contact(self, username: str, packet_content: str) -> SendPacketResult:
         if not self._logged_in_username:
             return SendPacketResult(submitted=False, delivered=False)

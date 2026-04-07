@@ -45,32 +45,11 @@ class MessagingProtocol:
 
     # service layer query interface
 
-    def get_contact_usernames(self, filter_text: str = "") -> list[str]:
-        conversation_data = self._api.request_conversation_data_from_server()
-        normalized_filter = filter_text.lower()
-        if not normalized_filter or normalized_filter.isspace():
-            return list(conversation_data.keys())
-
-        filtered_usernames: list[str] = []
-        for username, contact_payload in conversation_data.items():
-            if not isinstance(contact_payload, dict):
-                continue
-            contact_name = str(contact_payload.get("name", username))
-            if (
-                normalized_filter in username.lower()
-                or normalized_filter in contact_name.lower()
-            ):
-                filtered_usernames.append(username)
-        return filtered_usernames
-
     def get_contacts_unread_counts(self, contact_usernames: list[str]) -> dict[str, int]:
         return {}
 
     def get_friend_requests(self) -> list[str]:
         return self._api.request_friend_requests_from_server()
-
-    def create_recent_chat_for_contact_if_not_exists(self, username: str) -> None:
-        self._api.create_recent_chat_for_contact_if_not_exists(username)
 
     # MARK: service layer interfaces
 
