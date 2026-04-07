@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
 )
 
 from gui.main_window_components.recent_contact_list import MainWindowRecentContactListWidget
+from gui.main_window_components.recent_contact_list import RecentContactContextMenuAction
 from gui.main_window_components.contact_related_list import (
     ContactRelatedListItemType,
     MainWindowContactRelatedListWidget,
@@ -189,8 +190,14 @@ class MainWindow(QWidget):
     def bind_recent_contact_list_new_message_clicked(self, handler) -> None:
         self.recent_contact_list_widget.bind_new_message_clicked(handler)
 
-    def bind_recent_contact_list_context_menu_action(self, handler) -> None:
+    def bind_recent_contact_list_context_menu_action(
+        self,
+        handler: Callable[[RecentContactContextMenuAction, str], None],
+    ) -> None:
         self.recent_contact_list_widget.bind_contact_context_menu_action(handler)
+
+    def bind_recent_contact_list_is_contact(self, handler) -> None:
+        self.recent_contact_list_widget.bind_is_contact(handler)
 
     def bind_contact_related_item_selected(self, handler: Callable[[ContactRelatedListItemType, str], None]) -> None:
         self.contact_related_list_widget.bind_item_selected(handler)

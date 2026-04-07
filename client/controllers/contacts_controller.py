@@ -16,7 +16,7 @@ class ContactsController:
     def __init__(
         self,
         logged_in_username: str = "",
-        contacts_service: ContactsService = None,
+        contacts_service: ContactsService | None = None,
         blocking_service: BlockingService | None = None,
         open_chat_for_contact_handler: Callable[[str], None] | None = None,
     ) -> None:
@@ -29,8 +29,10 @@ class ContactsController:
         self._blocked_contact_detail = MainWindowBlockedContactDetailWidget()
         self._friend_request_detail = MainWindowFriendRequestDetailWidget()
         self._contact_detail.bind_send_messages_clicked(self._handle_message_clicked)
+        self._contact_detail.bind_block_contact_clicked(self._handle_toggle_block_clicked)
         self._blocked_contact_detail.bind_toggle_block_clicked(self._handle_toggle_block_clicked)
         self.blocking_service.subscribe_to_blocking_state_updates(self._handle_blocking_state_updated)
+        self.contacts_service.subscribe_to_contact_list_updates(self._handle_contact_list_updated)
 
     def bind(self, main_window: MainWindow) -> None:
         self.main_window = main_window
@@ -84,6 +86,9 @@ class ContactsController:
         self.main_window.set_contact_related_detail_view(self._empty_contact_related_detail)
 
     def _handle_blocking_state_updated(self, _username: str, _is_blocked: bool) -> None:
+        self._refresh_contact_and_friend_request_list()
+
+    def _handle_contact_list_updated(self) -> None:
         self._refresh_contact_and_friend_request_list()
 
     def _refresh_contact_and_friend_request_list(self) -> None:

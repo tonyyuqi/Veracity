@@ -4,9 +4,11 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot  # pyright: ignore[
 
 from gui.main_window_components.chat_view import MainWindowChatView
 from gui.main_window import MainWindow
+from gui.main_window_components.recent_contact_list import RecentContactContextMenuAction
 from models.chat_message_status import ChatMessageStatus
 from models.envelope import ChatMessageEnvelope, DestructTimerUpdateEnvelope, TimestampEnvelope
 from services.blocking_service import BlockingService
+from services.contacts_service import ContactsService
 from services.message_destruction_service import MessageDestructionService
 from services.messaging_service import MessagingService
 from models.message_destruct_timer_option import MessageDestructTimerOption
@@ -21,12 +23,14 @@ class MessagingController(QObject):
     def __init__(
         self,
         logged_in_username: str = "",
-        messaging_service: MessagingService = None,
+        messaging_service: MessagingService | None = None,
+        contacts_service: ContactsService | None = None,
         blocking_service: BlockingService | None = None,
         message_destruction_service: MessageDestructionService | None = None,
     ) -> None:
         super().__init__()
         self._logged_in_username = logged_in_username
+        self.contacts_service = contacts_service or ContactsService(logged_in_username=logged_in_username)
         self.blocking_service = blocking_service or BlockingService(logged_in_username=logged_in_username)
         self.messaging_service = messaging_service or MessagingService(
             logged_in_username=logged_in_username,
@@ -53,6 +57,7 @@ class MessagingController(QObject):
             Qt.ConnectionType.QueuedConnection,
         )
         self.blocking_service.subscribe_to_blocking_state_updates(self._handle_blocking_state_updated)
+        self.contacts_service.subscribe_to_contact_list_updates(self._handle_contact_list_updated)
 
     def bind(self, main_window) -> None:
         self.main_window = main_window
@@ -64,7 +69,8 @@ class MessagingController(QObject):
         self.main_window.bind_recent_contact_list_search_changed(self.handle_search_changed)
         self.main_window.bind_recent_contact_list_contact_selected(self.handle_contact_selected)
         self.main_window.bind_recent_contact_list_new_message_clicked(self.handle_new_message_clicked)
-        self.main_window.bind_recent_contact_list_context_menu_action(self.handle_contact_context_menu_toggle_block)
+        self.main_window.bind_recent_contact_list_context_menu_action(self.handle_contact_context_menu_action)
+        self.main_window.bind_recent_contact_list_is_contact(self.contacts_service.is_contact)
         self.main_window.bind_window_activation_changed(self._sync_visible_messages_as_read)
         self.chat_view = MainWindowChatView()
         self.chat_view.bind_self_destruct_timer_changed(self.handle_self_destruct_timer_changed)
@@ -188,16 +194,32 @@ class MessagingController(QObject):
         self.main_window.show_messages_section()
         self._load_selected_contact_chat()
 
-    def handle_contact_context_menu_toggle_block(self, username: str) -> None:
+    def handle_contact_context_menu_action(self, action: RecentContactContextMenuAction, username: str) -> None:
         normalized_username = username.strip()
         if not normalized_username or self.main_window is None:
             return
-        if self.blocking_service.is_blocked(normalized_username):
-            self.blocking_service.unblock_username(normalized_username)
+
+        if action == RecentContactContextMenuAction.TOGGLE_CONTACT:
+            self._toggle_contact_from_context_menu(normalized_username)
+            return
+        if action == RecentContactContextMenuAction.TOGGLE_BLOCK:
+            self._toggle_block_from_context_menu(normalized_username)
+            return
+
+    def _toggle_contact_from_context_menu(self, username: str) -> None:
+        if self.contacts_service.is_contact(username):
+            self.contacts_service.remove_contact(username)
         else:
-            if not self.main_window.confirm_block_contact(normalized_username):
-                return
-            self.blocking_service.block_username(normalized_username)
+            self.contacts_service.add_contact(username)
+        self._refresh_recent_contact_list()
+
+    def _toggle_block_from_context_menu(self, username: str) -> None:
+        if self.blocking_service.is_blocked(username):
+            self.blocking_service.unblock_username(username)
+            return
+        if not self.main_window.confirm_block_contact(username):
+            return
+        self.blocking_service.block_username(username)
 
     def handle_send_message(self) -> None:
         if self.main_window is None:
@@ -290,3 +312,6 @@ class MessagingController(QObject):
         self._refresh_recent_contact_list()
         if username == self._selected_contact_username:
             self._update_message_sending_state()
+
+    def _handle_contact_list_updated(self) -> None:
+        self._refresh_recent_contact_list()
