@@ -3,20 +3,31 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 
+from crypto.secret_cipher import SecretCipher
 from storage.database_types import DatabaseBase, RecentContactRow
 from storage.local_database import Database
+from storage.secret_key_provider import KeyringKeyProvider
 
 
 class RecentContactStore:
-    def __init__(self, db: Database | None = None) -> None:
+    _PURPOSE = "recent-contact"
+
+    def __init__(self, db: Database | None = None, cipher: SecretCipher | None = None) -> None:
         self._db = db or Database()
+        self._cipher = cipher or SecretCipher.for_purpose(self._PURPOSE, KeyringKeyProvider().get_root_key())
         self._db.create_tables(DatabaseBase)
 
     def all_recent_contact_usernames(self, logged_in_username: str) -> set[str]:
         owner_username = _normalize_non_empty(logged_in_username, "owner_username")
         with self._db.session() as session:
             rows = session.query(RecentContactRow).filter_by(owner_username=owner_username).all()
-        return {row.contact_username for row in rows}
+        return {
+            self._cipher.open_text(
+                row.sealed_contact_username,
+                context=self._field_context(owner_username),
+            )
+            for row in rows
+        }
 
     def upsert_recent_contact(self, logged_in_username: str, contact_username: str) -> None:
         with self._db.session() as session:
@@ -28,15 +39,32 @@ class RecentContactStore:
         normalized_new_recent_contact_username = new_recent_contact_username.strip()
         if not normalized_new_recent_contact_username:
             return
-        existing = session.get(RecentContactRow, (normalized_owner_username, normalized_new_recent_contact_username))
+        existing = None
+        rows = session.query(RecentContactRow).filter_by(owner_username=normalized_owner_username).all()
+        for row in rows:
+            decrypted_username = self._cipher.open_text(
+                row.sealed_contact_username,
+                context=self._field_context(normalized_owner_username),
+            )
+            if decrypted_username == normalized_new_recent_contact_username:
+                existing = row
+                break
+
         if existing is None:
             session.add(RecentContactRow(
                 owner_username=normalized_owner_username,
-                contact_username=normalized_new_recent_contact_username,
+                sealed_contact_username=self._cipher.seal_text(
+                    normalized_new_recent_contact_username,
+                    context=self._field_context(normalized_owner_username),
+                ),
                 updated_at=now,
             ))
         else:
             existing.updated_at = now
+
+    @staticmethod
+    def _field_context(owner_username: str) -> bytes:
+        return f"{owner_username}:recent_contact_username".encode("utf-8")
 
 
 def _normalize_non_empty(value: str, field_name: str) -> str:

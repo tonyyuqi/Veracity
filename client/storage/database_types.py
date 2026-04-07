@@ -133,7 +133,7 @@ class DestructTimerUpdateEnvelopeRow(DatabaseBase):
 class RecentContactRow(DatabaseBase):
     __tablename__ = "recent_contacts"
     owner_username: Mapped[str] = mapped_column(String, primary_key=True)
-    contact_username: Mapped[str] = mapped_column(String, primary_key=True)
+    sealed_contact_username: Mapped[str] = mapped_column(Text, primary_key=True)
     updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
 
 
