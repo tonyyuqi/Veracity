@@ -137,6 +137,13 @@ class RecentContactRow(DatabaseBase):
     updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
 
 
+class ContactRow(DatabaseBase):
+    __tablename__ = "contacts"
+    owner_username: Mapped[str] = mapped_column(String, primary_key=True)
+    sealed_contact_username: Mapped[str] = mapped_column(Text, primary_key=True)
+    updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
+
+
 class BlockedContactRow(DatabaseBase):
     __tablename__ = "blocked_contacts"
     owner_username: Mapped[str] = mapped_column(String, primary_key=True)
