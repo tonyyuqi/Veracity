@@ -3,29 +3,22 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import func, or_
+from sqlalchemy import func
 from typing_extensions import deprecated
 
 from crypto.secret_cipher import SecretCipher
-from models.chat_message_status import ChatMessageStatus
 from models.envelope import (
-    ChatMessageEnvelope,
-    DestructTimerUpdateEnvelope,
     EnvelopeType,
-    MessageRejectedEnvelope,
     StorageRequiredEnvelope,
 )
-from models.message_destruct_timer_option import MessageDestructTimerOption
-from storage.database_types import (
-    ChatMessageEnvelopeRow,
-    DatabaseBase,
-    DestructTimerUpdateEnvelopeRow,
-    MessageRejectedEnvelopeRow,
-    StorageRequiredEnvelopeTimelineRow,
-)
+from storage.database_types import DatabaseBase, StorageRequiredEnvelopeTimelineRow
+from storage.envelope_codecs import build_default_envelope_codec_registry
 from storage.local_database import Database
 from storage.secret_key_provider import KeyringKeyProvider
+from models.chat_message_status import ChatMessageStatus
+from models.message_destruct_timer_option import MessageDestructTimerOption
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,208 +37,39 @@ class StorageRequiredEnvelopeEntryPage:
 class EnvelopeStore:
     _PURPOSE = "local-envelope"
 
-    def __init__(self, db: Database | None = None) -> None:
+    def __init__(
+        self,
+        db: Database | None = None,
+        cipher: SecretCipher | None = None,
+    ) -> None:
         self._db = db or Database()
-        self._cipher = SecretCipher.for_purpose(self._PURPOSE, KeyringKeyProvider().get_root_key())
+        self._cipher = cipher or SecretCipher.for_purpose(self._PURPOSE, KeyringKeyProvider().get_root_key())
+        self._codec_registry = build_default_envelope_codec_registry()
         self._db.create_tables(DatabaseBase)
 
     def save_envelope(self, logged_in_username: str, envelope: StorageRequiredEnvelope) -> None:
         owner_username = _normalize_non_empty(logged_in_username, "owner_username")
+        timeline_row = self._build_row_from_envelope(owner_username, envelope)
         with self._db.session() as session:
-            if isinstance(envelope, ChatMessageEnvelope):
-                chat_row = ChatMessageEnvelopeRow(
-                    msg_id=envelope.msg_id,
-                    ttl=envelope.ttl,
-                    expire_at=envelope.expire_at,
-                    status=envelope.status.value,
-                    sealed_message_text=self._cipher.seal_text(
-                        envelope.message_text,
-                        context=self._field_context(
-                            owner_username=owner_username,
-                            envelope_type=EnvelopeType.CHAT_MESSAGE,
-                            field_name="message_text",
-                            sender=envelope.sender,
-                            receiver=envelope.receiver,
-                            sent_at=envelope.sent_at,
-                            msg_id=envelope.msg_id,
-                        ),
-                    ),
-                )
-                session.add(chat_row)
-                session.flush()
-                session.add(StorageRequiredEnvelopeTimelineRow(
-                    owner_username=owner_username,
-                    envelope_type=EnvelopeType.CHAT_MESSAGE.value,
-                    sender=envelope.sender,
-                    receiver=envelope.receiver,
-                    sent_at=envelope.sent_at,
-                    envelope_payload_id=chat_row.id,
-                ))
-            elif isinstance(envelope, DestructTimerUpdateEnvelope):
-                update_row = DestructTimerUpdateEnvelopeRow(
-                    sealed_new_timer=self._cipher.seal_text(
-                        json.dumps(envelope.new_timer.ttl_seconds),
-                        context=self._field_context(
-                            owner_username=owner_username,
-                            envelope_type=EnvelopeType.DESTRUCT_TIMER_UPDATE,
-                            field_name="new_timer",
-                            sender=envelope.sender,
-                            receiver=envelope.receiver,
-                            sent_at=envelope.sent_at,
-                        ),
-                    ),
-                )
-                session.add(update_row)
-                session.flush()
-                session.add(StorageRequiredEnvelopeTimelineRow(
-                    owner_username=owner_username,
-                    envelope_type=EnvelopeType.DESTRUCT_TIMER_UPDATE.value,
-                    sender=envelope.sender,
-                    receiver=envelope.receiver,
-                    sent_at=envelope.sent_at,
-                    envelope_payload_id=update_row.id,
-                ))
-            elif isinstance(envelope, MessageRejectedEnvelope):
-                rejected_row = MessageRejectedEnvelopeRow(
-                    sealed_rejected_msg_id=self._cipher.seal_text(
-                        envelope.rejected_msg_id,
-                        context=self._field_context(
-                            owner_username=owner_username,
-                            envelope_type=EnvelopeType.MESSAGE_REJECTED,
-                            field_name="rejected_msg_id",
-                            sender=envelope.sender,
-                            receiver=envelope.receiver,
-                            sent_at=envelope.sent_at,
-                        ),
-                    ),
-                )
-                session.add(rejected_row)
-                session.flush()
-                session.add(StorageRequiredEnvelopeTimelineRow(
-                    owner_username=owner_username,
-                    envelope_type=EnvelopeType.MESSAGE_REJECTED.value,
-                    sender=envelope.sender,
-                    receiver=envelope.receiver,
-                    sent_at=envelope.sent_at,
-                    envelope_payload_id=rejected_row.id,
-                ))
-            else:
-                raise TypeError("envelope should be a StorageRequiredEnvelope instance.")
+            session.add(timeline_row)
 
     @deprecated("Use `get_chat_page()` instead so callers can paginate one chat at a time.")
     def all_envelopes(self, logged_in_username: str) -> list[StorageRequiredEnvelope]:
         owner_username = _normalize_non_empty(logged_in_username, "owner_username")
         with self._db.session() as session:
-            chat_message_rows = (
-                session.query(StorageRequiredEnvelopeTimelineRow, ChatMessageEnvelopeRow)
-                .join(
-                    ChatMessageEnvelopeRow,
-                    ChatMessageEnvelopeRow.id == StorageRequiredEnvelopeTimelineRow.envelope_payload_id,
-                )
-                .filter(
-                    StorageRequiredEnvelopeTimelineRow.owner_username == owner_username,
-                    StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.CHAT_MESSAGE.value,
+            timeline_rows = (
+                session.query(StorageRequiredEnvelopeTimelineRow)
+                .filter(StorageRequiredEnvelopeTimelineRow.owner_username == owner_username)
+                .order_by(
+                    StorageRequiredEnvelopeTimelineRow.sent_at.asc(),
+                    StorageRequiredEnvelopeTimelineRow.id.asc(),
                 )
                 .all()
             )
-            destruct_timer_update_rows = (
-                session.query(StorageRequiredEnvelopeTimelineRow, DestructTimerUpdateEnvelopeRow)
-                .join(
-                    DestructTimerUpdateEnvelopeRow,
-                    DestructTimerUpdateEnvelopeRow.id == StorageRequiredEnvelopeTimelineRow.envelope_payload_id,
-                )
-                .filter(
-                    StorageRequiredEnvelopeTimelineRow.owner_username == owner_username,
-                    StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.DESTRUCT_TIMER_UPDATE.value,
-                )
-                .all()
-            )
-            message_rejected_rows = (
-                session.query(StorageRequiredEnvelopeTimelineRow, MessageRejectedEnvelopeRow)
-                .join(
-                    MessageRejectedEnvelopeRow,
-                    MessageRejectedEnvelopeRow.id == StorageRequiredEnvelopeTimelineRow.envelope_payload_id,
-                )
-                .filter(
-                    StorageRequiredEnvelopeTimelineRow.owner_username == owner_username,
-                    StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.MESSAGE_REJECTED.value,
-                )
-                .all()
-            )
-
-        timeline_items: list[tuple[int, StorageRequiredEnvelope]] = []
-        for timeline_row, chat_message_row in chat_message_rows:
-            timeline_items.append((
-                timeline_row.id,
-                ChatMessageEnvelope(
-                    sender=timeline_row.sender,
-                    receiver=timeline_row.receiver,
-                    msg_id=chat_message_row.msg_id,
-                    sent_at=timeline_row.sent_at,
-                    message_text=self._cipher.open_text(
-                        chat_message_row.sealed_message_text,
-                        context=self._field_context(
-                            owner_username=owner_username,
-                            envelope_type=EnvelopeType.CHAT_MESSAGE,
-                            field_name="message_text",
-                            sender=timeline_row.sender,
-                            receiver=timeline_row.receiver,
-                            sent_at=timeline_row.sent_at,
-                            msg_id=chat_message_row.msg_id,
-                        ),
-                    ),
-                    ttl=chat_message_row.ttl,
-                    expire_at=chat_message_row.expire_at,
-                    status=ChatMessageStatus(chat_message_row.status),
-                ),
-            ))
-        for timeline_row, destruct_timer_update_row in destruct_timer_update_rows:
-            timeline_items.append((
-                timeline_row.id,
-                DestructTimerUpdateEnvelope(
-                    sender=timeline_row.sender,
-                    receiver=timeline_row.receiver,
-                    new_timer=MessageDestructTimerOption(
-                        json.loads(
-                            self._cipher.open_text(
-                                destruct_timer_update_row.sealed_new_timer,
-                                context=self._field_context(
-                                    owner_username=owner_username,
-                                    envelope_type=EnvelopeType.DESTRUCT_TIMER_UPDATE,
-                                    field_name="new_timer",
-                                    sender=timeline_row.sender,
-                                    receiver=timeline_row.receiver,
-                                    sent_at=timeline_row.sent_at,
-                                ),
-                            )
-                        )
-                    ),
-                    sent_at=timeline_row.sent_at,
-                ),
-            ))
-        for timeline_row, message_rejected_row in message_rejected_rows:
-            timeline_items.append((
-                timeline_row.id,
-                MessageRejectedEnvelope(
-                    sender=timeline_row.sender,
-                    receiver=timeline_row.receiver,
-                    sent_at=timeline_row.sent_at,
-                    rejected_msg_id=self._cipher.open_text(
-                        message_rejected_row.sealed_rejected_msg_id,
-                        context=self._field_context(
-                            owner_username=owner_username,
-                            envelope_type=EnvelopeType.MESSAGE_REJECTED,
-                            field_name="rejected_msg_id",
-                            sender=timeline_row.sender,
-                            receiver=timeline_row.receiver,
-                            sent_at=timeline_row.sent_at,
-                        ),
-                    ),
-                ),
-            ))
-
-        timeline_items.sort(key=lambda item: (item[1].sent_at, item[0]))
-        return [item[1] for item in timeline_items]
+        return [
+            self._build_envelope_from_timeline_row(owner_username, timeline_row)
+            for timeline_row in timeline_rows
+        ]
 
     def get_chat_page(
         self,
@@ -267,16 +91,7 @@ class EnvelopeStore:
                 session.query(StorageRequiredEnvelopeTimelineRow)
                 .filter(
                     StorageRequiredEnvelopeTimelineRow.owner_username == owner_username,
-                    or_(
-                        (
-                            (StorageRequiredEnvelopeTimelineRow.sender == owner_username)
-                            & (StorageRequiredEnvelopeTimelineRow.receiver == normalized_contact_username)
-                        ),
-                        (
-                            (StorageRequiredEnvelopeTimelineRow.sender == normalized_contact_username)
-                            & (StorageRequiredEnvelopeTimelineRow.receiver == owner_username)
-                        ),
-                    ),
+                    StorageRequiredEnvelopeTimelineRow.peer_username == normalized_contact_username,
                 )
             )
             if before_timeline_id is not None:
@@ -286,18 +101,13 @@ class EnvelopeStore:
                 .limit(limit + 1)
                 .all()
             )
-            has_more = len(timeline_rows) > limit
-            page_rows = timeline_rows[:limit]
-            envelope_rows_by_type = self._load_envelope_rows_by_type(session, page_rows)
 
+        has_more = len(timeline_rows) > limit
+        page_rows = timeline_rows[:limit]
         entries = [
             StorageRequiredEnvelopeEntry(
                 timeline_id=timeline_row.id,
-                envelope=self._build_envelope_from_timeline_row(
-                    owner_username,
-                    timeline_row,
-                    envelope_rows_by_type,
-                ),
+                envelope=self._build_envelope_from_timeline_row(owner_username, timeline_row),
             )
             for timeline_row in reversed(page_rows)
         ]
@@ -316,25 +126,12 @@ class EnvelopeStore:
         owner_username = _normalize_non_empty(logged_in_username, "owner_username")
         normalized_contact_username = _normalize_non_empty(contact_username, "contact_username")
         with self._db.session() as session:
-            latest_row = (
-                session.query(StorageRequiredEnvelopeTimelineRow, DestructTimerUpdateEnvelopeRow)
-                .join(
-                    DestructTimerUpdateEnvelopeRow,
-                    DestructTimerUpdateEnvelopeRow.id == StorageRequiredEnvelopeTimelineRow.envelope_payload_id,
-                )
+            timeline_row = (
+                session.query(StorageRequiredEnvelopeTimelineRow)
                 .filter(
                     StorageRequiredEnvelopeTimelineRow.owner_username == owner_username,
+                    StorageRequiredEnvelopeTimelineRow.peer_username == normalized_contact_username,
                     StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.DESTRUCT_TIMER_UPDATE.value,
-                    or_(
-                        (
-                            (StorageRequiredEnvelopeTimelineRow.sender == owner_username)
-                            & (StorageRequiredEnvelopeTimelineRow.receiver == normalized_contact_username)
-                        ),
-                        (
-                            (StorageRequiredEnvelopeTimelineRow.sender == normalized_contact_username)
-                            & (StorageRequiredEnvelopeTimelineRow.receiver == owner_username)
-                        ),
-                    ),
                 )
                 .order_by(
                     StorageRequiredEnvelopeTimelineRow.sent_at.desc(),
@@ -342,23 +139,11 @@ class EnvelopeStore:
                 )
                 .first()
             )
-        if latest_row is None:
+        if timeline_row is None:
             return MessageDestructTimerOption.OFF
-        timeline_row, update_row = latest_row
-        ttl_seconds = json.loads(
-            self._cipher.open_text(
-                update_row.sealed_new_timer,
-                context=self._field_context(
-                    owner_username=owner_username,
-                    envelope_type=EnvelopeType.DESTRUCT_TIMER_UPDATE,
-                    field_name="new_timer",
-                    sender=timeline_row.sender,
-                    receiver=timeline_row.receiver,
-                    sent_at=timeline_row.sent_at,
-                ),
-            )
-        )
-        return MessageDestructTimerOption(ttl_seconds)
+
+        payload = self._open_payload(owner_username, timeline_row, EnvelopeType.DESTRUCT_TIMER_UPDATE)
+        return MessageDestructTimerOption(payload.get("new_timer"))
 
     def get_contacts_unread_counts(self, logged_in_username: str, contact_usernames: list[str]) -> dict[str, int]:
         owner_username = _normalize_non_empty(logged_in_username, "owner_username")
@@ -373,28 +158,24 @@ class EnvelopeStore:
         with self._db.session() as session:
             rows = (
                 session.query(
-                    StorageRequiredEnvelopeTimelineRow.sender,
-                    func.count(ChatMessageEnvelopeRow.id),
-                )
-                .join(
-                    ChatMessageEnvelopeRow,
-                    ChatMessageEnvelopeRow.id == StorageRequiredEnvelopeTimelineRow.envelope_payload_id,
+                    StorageRequiredEnvelopeTimelineRow.peer_username,
+                    func.count(StorageRequiredEnvelopeTimelineRow.id),
                 )
                 .filter(
                     StorageRequiredEnvelopeTimelineRow.owner_username == owner_username,
                     StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.CHAT_MESSAGE.value,
-                    StorageRequiredEnvelopeTimelineRow.sender.in_(normalized_contact_usernames),
+                    StorageRequiredEnvelopeTimelineRow.peer_username.in_(normalized_contact_usernames),
                     StorageRequiredEnvelopeTimelineRow.sender != owner_username,
                     StorageRequiredEnvelopeTimelineRow.receiver == owner_username,
-                    ChatMessageEnvelopeRow.status != ChatMessageStatus.READ.value,
+                    StorageRequiredEnvelopeTimelineRow.status != ChatMessageStatus.READ.value,
                 )
-                .group_by(StorageRequiredEnvelopeTimelineRow.sender)
+                .group_by(StorageRequiredEnvelopeTimelineRow.peer_username)
                 .all()
             )
 
         unread_counts = {username: 0 for username in normalized_contact_usernames}
-        for sender_username, unread_count in rows:
-            unread_counts[str(sender_username)] = int(unread_count)
+        for peer_username, unread_count in rows:
+            unread_counts[str(peer_username)] = int(unread_count)
         return unread_counts
 
     def get_next_chat_message_expire_at(
@@ -406,31 +187,22 @@ class EnvelopeStore:
         normalized_contact_username = _normalize_optional(contact_username)
         with self._db.session() as session:
             query = (
-                session.query(ChatMessageEnvelopeRow.expire_at)
-                .join(
-                    StorageRequiredEnvelopeTimelineRow,
-                    StorageRequiredEnvelopeTimelineRow.envelope_payload_id == ChatMessageEnvelopeRow.id,
-                )
+                session.query(StorageRequiredEnvelopeTimelineRow.expire_at)
                 .filter(
                     StorageRequiredEnvelopeTimelineRow.owner_username == owner_username,
                     StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.CHAT_MESSAGE.value,
-                    ChatMessageEnvelopeRow.expire_at.is_not(None),
+                    StorageRequiredEnvelopeTimelineRow.expire_at.is_not(None),
                 )
             )
             if normalized_contact_username is not None:
-                query = query.filter(
-                    or_(
-                        (
-                            (StorageRequiredEnvelopeTimelineRow.sender == owner_username)
-                            & (StorageRequiredEnvelopeTimelineRow.receiver == normalized_contact_username)
-                        ),
-                        (
-                            (StorageRequiredEnvelopeTimelineRow.sender == normalized_contact_username)
-                            & (StorageRequiredEnvelopeTimelineRow.receiver == owner_username)
-                        ),
-                    ),
+                query = query.filter(StorageRequiredEnvelopeTimelineRow.peer_username == normalized_contact_username)
+            next_expire_at = (
+                query.order_by(
+                    StorageRequiredEnvelopeTimelineRow.expire_at.asc(),
+                    StorageRequiredEnvelopeTimelineRow.id.asc(),
                 )
-            next_expire_at = query.order_by(ChatMessageEnvelopeRow.expire_at.asc()).first()
+                .first()
+            )
         if next_expire_at is None:
             return None
         return next_expire_at[0]
@@ -445,38 +217,21 @@ class EnvelopeStore:
         normalized_contact_username = _normalize_optional(contact_username)
         with self._db.session() as session:
             query = (
-                session.query(StorageRequiredEnvelopeTimelineRow, ChatMessageEnvelopeRow)
-                .join(
-                    ChatMessageEnvelopeRow,
-                    ChatMessageEnvelopeRow.id == StorageRequiredEnvelopeTimelineRow.envelope_payload_id,
-                )
+                session.query(StorageRequiredEnvelopeTimelineRow)
                 .filter(
                     StorageRequiredEnvelopeTimelineRow.owner_username == owner_username,
                     StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.CHAT_MESSAGE.value,
-                    ChatMessageEnvelopeRow.expire_at.is_not(None),
-                    ChatMessageEnvelopeRow.expire_at <= now,
+                    StorageRequiredEnvelopeTimelineRow.expire_at.is_not(None),
+                    StorageRequiredEnvelopeTimelineRow.expire_at <= now,
                 )
             )
             if normalized_contact_username is not None:
-                query = query.filter(
-                    or_(
-                        (
-                            (StorageRequiredEnvelopeTimelineRow.sender == owner_username)
-                            & (StorageRequiredEnvelopeTimelineRow.receiver == normalized_contact_username)
-                        ),
-                        (
-                            (StorageRequiredEnvelopeTimelineRow.sender == normalized_contact_username)
-                            & (StorageRequiredEnvelopeTimelineRow.receiver == owner_username)
-                        ),
-                    ),
-                )
+                query = query.filter(StorageRequiredEnvelopeTimelineRow.peer_username == normalized_contact_username)
 
             expired_rows = query.all()
-            affected_contacts: set[str] = set()
-            for timeline_row, chat_row in expired_rows:
-                affected_contacts.add(_chat_peer_username(owner_username, timeline_row.sender, timeline_row.receiver))
-                session.delete(timeline_row)
-                session.delete(chat_row)
+            affected_contacts = {row.peer_username for row in expired_rows}
+            for row in expired_rows:
+                session.delete(row)
         return affected_contacts
 
     def update_chat_message_status(
@@ -488,22 +243,18 @@ class EnvelopeStore:
         owner_username = _normalize_non_empty(logged_in_username, "owner_username")
         normalized_msg_id = _normalize_non_empty(msg_id, "msg_id")
         with self._db.session() as session:
-            chat_row = (
-                session.query(ChatMessageEnvelopeRow)
-                .join(
-                    StorageRequiredEnvelopeTimelineRow,
-                    StorageRequiredEnvelopeTimelineRow.envelope_payload_id == ChatMessageEnvelopeRow.id,
-                )
+            timeline_row = (
+                session.query(StorageRequiredEnvelopeTimelineRow)
                 .filter(
                     StorageRequiredEnvelopeTimelineRow.owner_username == owner_username,
                     StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.CHAT_MESSAGE.value,
-                    ChatMessageEnvelopeRow.msg_id == normalized_msg_id,
+                    StorageRequiredEnvelopeTimelineRow.msg_id == normalized_msg_id,
                 )
                 .one_or_none()
             )
-            if chat_row is None or chat_row.status == status.value:
+            if timeline_row is None or timeline_row.status == status.value:
                 return False
-            chat_row.status = status.value
+            timeline_row.status = status.value
         return True
 
     def mark_incoming_messages_as_read(
@@ -514,31 +265,33 @@ class EnvelopeStore:
     ) -> list[str]:
         owner_username = _normalize_non_empty(logged_in_username, "owner_username")
         normalized_contact_username = _normalize_non_empty(contact_username, "contact_username")
-        normalized_message_ids = [message_id.strip() for message_id in visible_message_ids if message_id and message_id.strip()]
+        normalized_message_ids = [
+            message_id.strip()
+            for message_id in visible_message_ids
+            if message_id and message_id.strip()
+        ]
         if not normalized_message_ids:
             return []
 
         with self._db.session() as session:
             rows = (
-                session.query(ChatMessageEnvelopeRow)
-                .join(
-                    StorageRequiredEnvelopeTimelineRow,
-                    StorageRequiredEnvelopeTimelineRow.envelope_payload_id == ChatMessageEnvelopeRow.id,
-                )
+                session.query(StorageRequiredEnvelopeTimelineRow)
                 .filter(
                     StorageRequiredEnvelopeTimelineRow.owner_username == owner_username,
+                    StorageRequiredEnvelopeTimelineRow.peer_username == normalized_contact_username,
                     StorageRequiredEnvelopeTimelineRow.envelope_type == EnvelopeType.CHAT_MESSAGE.value,
                     StorageRequiredEnvelopeTimelineRow.sender == normalized_contact_username,
                     StorageRequiredEnvelopeTimelineRow.receiver == owner_username,
-                    ChatMessageEnvelopeRow.msg_id.in_(normalized_message_ids),
-                    ChatMessageEnvelopeRow.status != ChatMessageStatus.READ.value,
+                    StorageRequiredEnvelopeTimelineRow.msg_id.in_(normalized_message_ids),
+                    StorageRequiredEnvelopeTimelineRow.status != ChatMessageStatus.READ.value,
                 )
                 .all()
             )
             updated_message_ids: list[str] = []
             for row in rows:
                 row.status = ChatMessageStatus.READ.value
-                updated_message_ids.append(row.msg_id)
+                if row.msg_id is not None:
+                    updated_message_ids.append(row.msg_id)
         return updated_message_ids
 
     @staticmethod
@@ -546,133 +299,89 @@ class EnvelopeStore:
         *,
         owner_username: str,
         envelope_type: EnvelopeType,
-        field_name: str,
         sender: str,
         receiver: str,
         sent_at: datetime,
         msg_id: str = "",
     ) -> bytes:
         return (
-            f"{owner_username}:{envelope_type.value}:{field_name}:{sender}:{receiver}:{sent_at.isoformat()}:{msg_id}"
+            f"{owner_username}:{envelope_type.value}:payload:{sender}:{receiver}:{sent_at.isoformat()}:{msg_id}"
         ).encode("utf-8")
 
-    def _load_envelope_rows_by_type(
+    def _build_row_from_envelope(
         self,
-        session,
-        timeline_rows: list[StorageRequiredEnvelopeTimelineRow],
-    ) -> dict[EnvelopeType, dict[int, object]]:
-        chat_ids: list[int] = []
-        timer_ids: list[int] = []
-        rejected_ids: list[int] = []
+        owner_username: str,
+        envelope: StorageRequiredEnvelope,
+    ) -> StorageRequiredEnvelopeTimelineRow:
+        codec = self._codec_registry.codec_for_envelope(envelope)
+        payload = codec.to_payload(envelope)
+        metadata = codec.to_metadata(envelope)
 
-        for timeline_row in timeline_rows:
-            envelope_type = EnvelopeType(timeline_row.envelope_type)
-            if envelope_type is EnvelopeType.CHAT_MESSAGE:
-                chat_ids.append(timeline_row.envelope_payload_id)
-            elif envelope_type is EnvelopeType.DESTRUCT_TIMER_UPDATE:
-                timer_ids.append(timeline_row.envelope_payload_id)
-            elif envelope_type is EnvelopeType.MESSAGE_REJECTED:
-                rejected_ids.append(timeline_row.envelope_payload_id)
-
-        return {
-            EnvelopeType.CHAT_MESSAGE: {
-                row.id: row
-                for row in session.query(ChatMessageEnvelopeRow)
-                .filter(ChatMessageEnvelopeRow.id.in_(chat_ids))
-                .all()
-            } if chat_ids else {},
-            EnvelopeType.DESTRUCT_TIMER_UPDATE: {
-                row.id: row
-                for row in session.query(DestructTimerUpdateEnvelopeRow)
-                .filter(DestructTimerUpdateEnvelopeRow.id.in_(timer_ids))
-                .all()
-            } if timer_ids else {},
-            EnvelopeType.MESSAGE_REJECTED: {
-                row.id: row
-                for row in session.query(MessageRejectedEnvelopeRow)
-                .filter(MessageRejectedEnvelopeRow.id.in_(rejected_ids))
-                .all()
-            } if rejected_ids else {},
-        }
+        return StorageRequiredEnvelopeTimelineRow(
+            owner_username=owner_username,
+            peer_username=_chat_peer_username(owner_username, envelope.sender, envelope.receiver),
+            envelope_type=codec.envelope_type.value,
+            sender=envelope.sender,
+            receiver=envelope.receiver,
+            sent_at=envelope.sent_at,
+            msg_id=metadata.msg_id,
+            status=metadata.status,
+            expire_at=metadata.expire_at,
+            sealed_payload=self._seal_payload(owner_username, codec.envelope_type, envelope, payload),
+        )
 
     def _build_envelope_from_timeline_row(
         self,
         owner_username: str,
         timeline_row: StorageRequiredEnvelopeTimelineRow,
-        envelope_rows_by_type: dict[EnvelopeType, dict[int, object]],
     ) -> StorageRequiredEnvelope:
         envelope_type = EnvelopeType(timeline_row.envelope_type)
-        envelope_row = envelope_rows_by_type[envelope_type].get(timeline_row.envelope_payload_id)
-        if envelope_row is None:
-            raise ValueError(f"Missing envelope row for timeline entry {timeline_row.id}")
+        codec = self._codec_registry.codec_for_type(envelope_type)
+        payload = self._open_payload(owner_username, timeline_row, envelope_type)
+        return codec.from_row(timeline_row, payload)
 
-        if envelope_type is EnvelopeType.CHAT_MESSAGE:
-            chat_row = envelope_row
-            return ChatMessageEnvelope(
-                sender=timeline_row.sender,
-                receiver=timeline_row.receiver,
-                msg_id=chat_row.msg_id,
-                sent_at=timeline_row.sent_at,
-                message_text=self._cipher.open_text(
-                    chat_row.sealed_message_text,
-                    context=self._field_context(
-                        owner_username=owner_username,
-                        envelope_type=EnvelopeType.CHAT_MESSAGE,
-                        field_name="message_text",
-                        sender=timeline_row.sender,
-                        receiver=timeline_row.receiver,
-                        sent_at=timeline_row.sent_at,
-                        msg_id=chat_row.msg_id,
-                    ),
-                ),
-                ttl=chat_row.ttl,
-                expire_at=chat_row.expire_at,
-                status=ChatMessageStatus(chat_row.status),
-            )
+    def _seal_payload(
+        self,
+        owner_username: str,
+        envelope_type: EnvelopeType,
+        envelope: StorageRequiredEnvelope,
+        payload: dict[str, Any],
+    ) -> str:
+        return self._cipher.seal_text(
+            json.dumps(payload, separators=(",", ":")),
+            context=self._field_context(
+                owner_username=owner_username,
+                envelope_type=envelope_type,
+                sender=envelope.sender,
+                receiver=envelope.receiver,
+                sent_at=envelope.sent_at,
+                msg_id=getattr(envelope, "msg_id", ""),
+            ),
+        )
 
-        if envelope_type is EnvelopeType.DESTRUCT_TIMER_UPDATE:
-            update_row = envelope_row
-            return DestructTimerUpdateEnvelope(
-                sender=timeline_row.sender,
-                receiver=timeline_row.receiver,
-                new_timer=MessageDestructTimerOption(
-                    json.loads(
-                        self._cipher.open_text(
-                            update_row.sealed_new_timer,
-                            context=self._field_context(
-                                owner_username=owner_username,
-                                envelope_type=EnvelopeType.DESTRUCT_TIMER_UPDATE,
-                                field_name="new_timer",
-                                sender=timeline_row.sender,
-                                receiver=timeline_row.receiver,
-                                sent_at=timeline_row.sent_at,
-                            ),
-                        )
-                    )
-                ),
-                sent_at=timeline_row.sent_at,
-            )
-
-        if envelope_type is EnvelopeType.MESSAGE_REJECTED:
-            rejected_row = envelope_row
-            return MessageRejectedEnvelope(
-                sender=timeline_row.sender,
-                receiver=timeline_row.receiver,
-                sent_at=timeline_row.sent_at,
-                rejected_msg_id=self._cipher.open_text(
-                    rejected_row.sealed_rejected_msg_id,
-                    context=self._field_context(
-                        owner_username=owner_username,
-                        envelope_type=EnvelopeType.MESSAGE_REJECTED,
-                        field_name="rejected_msg_id",
-                        sender=timeline_row.sender,
-                        receiver=timeline_row.receiver,
-                        sent_at=timeline_row.sent_at,
-                    ),
+    def _open_payload(
+        self,
+        owner_username: str,
+        timeline_row: StorageRequiredEnvelopeTimelineRow,
+        envelope_type: EnvelopeType,
+    ) -> dict[str, Any]:
+        payload = json.loads(
+            self._cipher.open_text(
+                timeline_row.sealed_payload,
+                context=self._field_context(
+                    owner_username=owner_username,
+                    envelope_type=envelope_type,
+                    sender=timeline_row.sender,
+                    receiver=timeline_row.receiver,
+                    sent_at=timeline_row.sent_at,
+                    msg_id=timeline_row.msg_id or "",
                 ),
             )
+        )
+        if not isinstance(payload, dict):
+            raise ValueError(f"Malformed payload for timeline entry {timeline_row.id}")
+        return payload
 
-        raise TypeError(f"Unsupported envelope type: {envelope_type!r}")
 
 def _normalize_non_empty(value: str, field_name: str) -> str:
     normalized = value.strip()
