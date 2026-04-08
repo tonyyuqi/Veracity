@@ -9,7 +9,6 @@ from models.envelope import (
     DestructTimerUpdateEnvelope,
     MessageRejectedEnvelope,
     ReadAckEnvelope,
-    StorageRequiredEnvelope,
 )
 from network.messaging_api import MessagingAPI, SendPacketResult
 from protocol.secure_messaging_protocol import SecureMessagingProtocol
@@ -54,22 +53,16 @@ class MessagingProtocol:
     # MARK: service layer interfaces
 
     def send_message(self, username: str, chat_message: ChatMessageEnvelope) -> SendPacketResult:
-        return self.send_envelope(username, chat_message)
+        return self._secure_messaging_protocol.send_envelope(username, chat_message)
 
     def send_destruct_timer_update(self, username: str, new_destruct_timer: DestructTimerUpdateEnvelope) -> bool:
-        return self._send_base_envelope(username, new_destruct_timer).submitted
-
-    def send_envelope(self, username: str, envelope: StorageRequiredEnvelope) -> SendPacketResult:
-        return self._send_base_envelope(username, envelope)
+        return self._secure_messaging_protocol.send_envelope(username, new_destruct_timer).submitted
 
     def send_read_ack(self, username: str, read_ack: ReadAckEnvelope) -> bool:
-        return self._send_base_envelope(username, read_ack).submitted
+        return self._secure_messaging_protocol.send_envelope(username, read_ack).submitted
 
     def send_message_rejected(self, username: str, rejection: MessageRejectedEnvelope) -> bool:
-        return self._send_base_envelope(username, rejection).submitted
-
-    def _send_base_envelope(self, username: str, envelope: BaseEnvelope) -> SendPacketResult:
-        return self._secure_messaging_protocol.send_envelope(username, envelope)
+        return self._secure_messaging_protocol.send_envelope(username, rejection).submitted
 
     def start_receiving_from_server(self) -> None:
         self._secure_messaging_protocol.start_receiving_from_server()
