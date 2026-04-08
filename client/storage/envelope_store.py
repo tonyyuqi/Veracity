@@ -34,6 +34,12 @@ class StorageRequiredEnvelopeEntryPage:
     next_before_timeline_id: int | None
 
 
+@dataclass(frozen=True, slots=True)
+class ExpiredChatMessageEntry:
+    peer_username: str
+    msg_id: str
+
+
 class EnvelopeStore:
     _PURPOSE = "local-envelope"
 
@@ -212,7 +218,7 @@ class EnvelopeStore:
         logged_in_username: str,
         now: datetime,
         contact_username: str | None = None,
-    ) -> set[str]:
+    ) -> list[ExpiredChatMessageEntry]:
         owner_username = _normalize_non_empty(logged_in_username, "owner_username")
         normalized_contact_username = _normalize_optional(contact_username)
         with self._db.session() as session:
@@ -229,10 +235,14 @@ class EnvelopeStore:
                 query = query.filter(StorageRequiredEnvelopeTimelineRow.peer_username == normalized_contact_username)
 
             expired_rows = query.all()
-            affected_contacts = {row.peer_username for row in expired_rows}
+            expired_entries = [
+                ExpiredChatMessageEntry(peer_username=row.peer_username, msg_id=row.msg_id or "")
+                for row in expired_rows
+                if row.msg_id
+            ]
             for row in expired_rows:
                 session.delete(row)
-        return affected_contacts
+        return expired_entries
 
     def update_chat_message_status(
         self,

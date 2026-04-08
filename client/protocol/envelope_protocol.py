@@ -5,8 +5,12 @@ from typing import Any
 
 from models.chat_message_status import ChatMessageStatus
 from models.envelope import (
+    AcceptFriendRequestEnvelope,
     BaseEnvelope,
+    CancelFriendRequestEnvelope,
+    DeclineFriendRequestEnvelope,
     EnvelopeType,
+    FriendRequestEnvelope,
     MessageRejectedEnvelope,
     TemporarilyUseOnlyEnvelope
 )
@@ -83,6 +87,21 @@ class EnvelopeProtocol:
         if envelope_type == EnvelopeType.MESSAGE_REJECTED:
             decoded["sent_at"] = datetime.fromisoformat(decoded["sent_at"])
             decoded["rejected_msg_id"] = str(decoded.get("rejected_msg_id", ""))
+            return decoded
+
+        if envelope_type == EnvelopeType.FRIEND_REQUEST:
+            decoded["sent_at"] = datetime.fromisoformat(decoded["sent_at"])
+            decoded["request_id"] = str(decoded.get("request_id", ""))
+            decoded["intro_message"] = str(decoded.get("intro_message", ""))
+            return decoded
+
+        if envelope_type in {
+            EnvelopeType.ACCEPT_FRIEND_REQUEST,
+            EnvelopeType.DECLINE_FRIEND_REQUEST,
+            EnvelopeType.CANCEL_FRIEND_REQUEST,
+        }:
+            decoded["sent_at"] = datetime.fromisoformat(decoded["sent_at"])
+            decoded["request_id"] = str(decoded.get("request_id", ""))
             return decoded
 
         return decoded

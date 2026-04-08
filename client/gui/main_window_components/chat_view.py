@@ -15,8 +15,18 @@ from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QVBoxLayout,
     QWidget,
 )
+from gui.main_window_components.message_request_prompt import MainWindowMessageRequestPromptWidget
 from models.chat_message_status import ChatMessageStatus
-from models.envelope import TimestampEnvelope, ChatMessageEnvelope, DestructTimerUpdateEnvelope, MessageRejectedEnvelope
+from models.envelope import (
+    AcceptFriendRequestEnvelope,
+    CancelFriendRequestEnvelope,
+    ChatMessageEnvelope,
+    DeclineFriendRequestEnvelope,
+    DestructTimerUpdateEnvelope,
+    FriendRequestEnvelope,
+    MessageRejectedEnvelope,
+    TimestampEnvelope,
+)
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from styles.icon_loader import load_icon
 from utils.datetime_utils import DatetimeUtils
@@ -104,7 +114,11 @@ class MainWindowChatView(QWidget):
 
         self._status_labels: dict[str, QLabel] = {}
         self._message_rows_by_id: dict[str, MessageRowRef] = {}
+        self._message_request_prompt_row: QWidget | None = None
         self._load_older_messages_handler: Callable[[], None] | None = None
+        self._message_request_accept_handler: Callable[[str], None] | None = None
+        self._message_request_decline_handler: Callable[[str], None] | None = None
+        self._message_request_block_handler: Callable[[str], None] | None = None
 
         root_layout.addWidget(header, 0)
         root_layout.addWidget(self.timeline_scroll, 1)
@@ -156,6 +170,15 @@ class MainWindowChatView(QWidget):
     def bind_load_older_messages_clicked(self, handler: Callable[[], None]) -> None:
         self._load_older_messages_handler = handler
 
+    def bind_message_request_accept_clicked(self, handler: Callable[[str], None]) -> None:
+        self._message_request_accept_handler = handler
+
+    def bind_message_request_decline_clicked(self, handler: Callable[[str], None]) -> None:
+        self._message_request_decline_handler = handler
+
+    def bind_message_request_block_clicked(self, handler: Callable[[str], None]) -> None:
+        self._message_request_block_handler = handler
+
     def set_header(self, title: str) -> None:
         self.header_title.setText(title)
 
@@ -168,6 +191,7 @@ class MainWindowChatView(QWidget):
     def clear_timeline(self) -> None:
         self._status_labels.clear()
         self._message_rows_by_id.clear()
+        self._message_request_prompt_row = None
         while self.timeline_layout.count():
             item = self.timeline_layout.takeAt(0)
             widget = item.widget()
@@ -188,6 +212,83 @@ class MainWindowChatView(QWidget):
 
     def add_message_rejected_mark(self, rejection: MessageRejectedEnvelope) -> None:
         self._add_center_mark(rejection.display_text, "chatRejectedMark", 6)
+
+    def add_friend_request(self, request: FriendRequestEnvelope, *, is_outgoing: bool) -> None:
+        bubble = QLabel(str(request.intro_message or ""))
+        bubble.setObjectName("chatBubbleOutgoing" if is_outgoing else "chatBubbleIncoming")
+        bubble.ensurePolished()
+
+        max_bubble_width = self.timeline_scroll.viewport().width() * 3 // 5
+        natural_width = bubble.sizeHint().width()
+        bubble.setWordWrap(True)
+        bubble.setFixedWidth(min(natural_width, max_bubble_width))
+
+        row = QWidget()
+        row.setObjectName("chatRow")
+        row_layout = QHBoxLayout()
+        row_layout.setContentsMargins(0, 0, 0, 0)
+        row_layout.setSpacing(8)
+        row.setLayout(row_layout)
+
+        if is_outgoing:
+            status_label = QLabel("Friend request")
+            status_label.setObjectName("chatMessageStatus")
+            status_label.setAlignment(Qt.AlignmentFlag.AlignRight)
+
+            bubble_column = QVBoxLayout()
+            bubble_column.setContentsMargins(0, 0, 0, 0)
+            bubble_column.setSpacing(2)
+            bubble_column.addWidget(bubble)
+            bubble_column.addWidget(status_label)
+
+            row_layout.addStretch(1)
+            row_layout.addLayout(bubble_column, 0)
+        else:
+            row_layout.addWidget(bubble, 0)
+            row_layout.addStretch(1)
+
+        self.timeline_layout.addWidget(row)
+
+    def add_friend_request_accepted_mark(self) -> None:
+        self._add_center_mark("Friend request accepted", "chatAcceptedMark", 6)
+
+    def add_friend_request_declined_mark(self) -> None:
+        self._add_center_mark("Friend request declined", "chatRejectedMark", 6)
+
+    def add_friend_request_cancelled_mark(self) -> None:
+        self._add_center_mark("Friend request cancelled", "chatDestructTimerUpdateMark", 6)
+
+    def add_message_request_prompt(self, username: str) -> None:
+        if self._message_request_prompt_row is not None:
+            return
+        prompt = MainWindowMessageRequestPromptWidget()
+        prompt.set_username(username)
+        if self._message_request_accept_handler is not None:
+            prompt.bind_accept_clicked(self._message_request_accept_handler)
+        if self._message_request_decline_handler is not None:
+            prompt.bind_decline_clicked(self._message_request_decline_handler)
+        if self._message_request_block_handler is not None:
+            prompt.bind_block_clicked(self._message_request_block_handler)
+
+        row = QWidget()
+        row.setObjectName("chatRow")
+        row_layout = QHBoxLayout()
+        row_layout.setContentsMargins(0, 8, 0, 8)
+        row_layout.setSpacing(0)
+        row.setLayout(row_layout)
+        row_layout.addStretch(1)
+        row_layout.addWidget(prompt, 0)
+        row_layout.addStretch(1)
+        self.timeline_layout.addWidget(row)
+        self._message_request_prompt_row = row
+
+    def remove_message_request_prompt(self) -> None:
+        if self._message_request_prompt_row is None:
+            return
+        row = self._message_request_prompt_row
+        self._message_request_prompt_row = None
+        self.timeline_layout.removeWidget(row)
+        row.deleteLater()
 
     def add_message(self, msg: ChatMessageEnvelope, is_outgoing: bool) -> None:
         message_text = str(msg.message_text or "")
@@ -251,6 +352,14 @@ class MainWindowChatView(QWidget):
         if row_ref is None or row_ref.is_incoming or row_ref.bubble is None:
             return
         self._apply_outgoing_message_status_style(row_ref.bubble, row_ref.status_label, new_status)
+
+    def remove_message(self, message_id: str) -> None:
+        row_ref = self._message_rows_by_id.pop(message_id, None)
+        self._status_labels.pop(message_id, None)
+        if row_ref is None:
+            return
+        self.timeline_layout.removeWidget(row_ref.row)
+        row_ref.row.deleteLater()
 
     def visible_incoming_message_ids(self) -> list[str]:
         viewport = self.timeline_scroll.viewport()

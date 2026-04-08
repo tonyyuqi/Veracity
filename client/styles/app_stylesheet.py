@@ -138,7 +138,7 @@ QPushButton#friendRequestAcceptButton:pressed {
     );
 }
 
-QPushButton#friendRequestRejectButton,
+QPushButton#friendRequestDeclineButton,
 QPushButton#friendRequestBlockButton {
     color: #ffffff;
     border: 1px solid #a42a2a;
@@ -151,7 +151,7 @@ QPushButton#friendRequestBlockButton {
     );
 }
 
-QPushButton#friendRequestRejectButton:hover,
+QPushButton#friendRequestDeclineButton:hover,
 QPushButton#friendRequestBlockButton:hover {
     border: 1px solid #8f2424;
     background-color: qlineargradient(
@@ -163,7 +163,7 @@ QPushButton#friendRequestBlockButton:hover {
     );
 }
 
-QPushButton#friendRequestRejectButton:pressed,
+QPushButton#friendRequestDeclineButton:pressed,
 QPushButton#friendRequestBlockButton:pressed {
     border: 1px solid #7a1e1e;
     color: #ffecec;
@@ -489,12 +489,51 @@ QLabel#chatDestructTimerUpdateMark {
     background-color: rgba(255, 255, 255, 0.68);
 }
 
+QLabel#chatAcceptedMark {
+    padding: 2px 8px;
+    border-radius: 7px;
+    font-size: 11px;
+    color: #14532d;
+    background-color: #dcfce7;
+}
+
 QLabel#chatRejectedMark {
     padding: 2px 8px;
     border-radius: 7px;
     font-size: 11px;
     color: #b33a3a;
     background-color: rgba(255, 228, 228, 0.92);
+}
+
+QWidget#chatMessageRequestPrompt {
+    min-width: 420px;
+    max-width: 520px;
+    background-color: rgba(94, 110, 132, 0.98);
+    border: 1px solid rgba(74, 90, 111, 0.98);
+    border-radius: 22px;
+}
+
+QWidget#chatMessageRequestPrompt {
+    outline: none;
+}
+
+QWidget#chatMessageRequestPromptPanel {
+    border: 2px solid #f4f8fd;
+    border-radius: 18px;
+    background-color: rgba(198, 209, 222, 0.99);
+}
+
+QLabel#chatMessageRequestPromptTitle {
+    font-size: 16px;
+    font-weight: 600;
+    color: #2f3a4b;
+    background-color: transparent;
+}
+
+QLabel#chatMessageRequestPromptText {
+    font-size: 13px;
+    color: #556275;
+    background-color: transparent;
 }
 
 QLabel#chatBubbleIncoming {
