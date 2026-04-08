@@ -172,6 +172,23 @@ class RecentContactRow(DatabaseBase):
     updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
 
 
+class PeerRelationshipRow(DatabaseBase):
+    __tablename__ = "peer_relationships"
+    __table_args__ = (
+        Index(
+            "ix_peer_relationships_owner_state",
+            "owner_username",
+            "relationship_state",
+        ),
+    )
+
+    owner_username: Mapped[str] = mapped_column(String, primary_key=True)
+    peer_username: Mapped[str] = mapped_column(String, primary_key=True)
+    relationship_state: Mapped[str] = mapped_column(String, nullable=False, default="none", index=True)
+    active_request_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
+    updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
+
+
 class ContactRow(DatabaseBase):
     __tablename__ = "contacts"
     owner_username: Mapped[str] = mapped_column(String, primary_key=True)
