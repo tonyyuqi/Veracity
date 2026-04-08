@@ -353,11 +353,9 @@ class MessagingController(QObject):
         if not selected_username:
             self.main_window.set_message_sending_enabled(False, "Select a chat to send a message.")
             return
-        if self.blocking_service.is_blocked(selected_username):
-            self.main_window.set_message_sending_enabled(
-                False,
-                "You cannot send messages to blocked contacts.",
-            )
+        permission = self.messaging_service.get_message_sending_permission(selected_username)
+        if not permission.allowed:
+            self.main_window.set_message_sending_enabled(False, permission.reason)
             return
         self.main_window.set_message_sending_enabled(True)
 
@@ -368,6 +366,8 @@ class MessagingController(QObject):
 
     def _handle_contact_list_updated(self) -> None:
         self._refresh_recent_contact_list()
+        if self._selected_contact_username:
+            self._update_message_sending_state()
 
     def _render_loaded_chat(
         self,

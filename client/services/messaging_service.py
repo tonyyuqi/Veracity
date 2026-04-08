@@ -40,9 +40,12 @@ from models.envelope import (
     StorageRequiredEnvelope,
 )
 from models.message_destruct_timer_option import MessageDestructTimerOption
+from models.peer_relationship_state import PeerRelationshipState
 from protocol.messaging_protocol import MessagingProtocol
 from services.blocking_service import BlockingService
+from storage.contact_store import ContactStore
 from storage.envelope_store import EnvelopeStore, StorageRequiredEnvelopeEntryPage
+from storage.peer_relationship_store import PeerRelationshipStore
 from storage.recent_contact_store import RecentContactStore
 
 
@@ -53,6 +56,12 @@ class ChatHistoryPage:
     next_before_timeline_id: int | None
 
 
+@dataclass(frozen=True, slots=True)
+class MessageSendingPermission:
+    allowed: bool
+    reason: str | None = None
+
+
 class MessagingService:
     def __init__(
         self,
@@ -61,12 +70,16 @@ class MessagingService:
         blocking_service: BlockingService | None = None,
         envelope_store: EnvelopeStore | None = None,
         recent_contact_store: RecentContactStore | None = None,
+        contact_store: ContactStore | None = None,
+        peer_relationship_store: PeerRelationshipStore | None = None,
     ) -> None:
         self._logged_in_username = logged_in_username
         self._messaging_protocol = messaging_protocol or MessagingProtocol(logged_in_username)
         self._blocking_service = blocking_service or BlockingService(logged_in_username=logged_in_username)
         self._envelope_store = envelope_store or EnvelopeStore()
         self._recent_contact_store = recent_contact_store or RecentContactStore()
+        self._contact_store = contact_store or ContactStore()
+        self._peer_relationship_store = peer_relationship_store or PeerRelationshipStore()
         self._recent_contact_usernames: set[str] = set()
         self._incoming_message_callbacks: list[Callable[[str, ChatMessageEnvelope], None]] = []
         self._incoming_message_rejection_callbacks: list[Callable[[str, MessageRejectedEnvelope], None]] = []
@@ -103,6 +116,29 @@ class MessagingService:
 
     def can_send_message(self, message_text: str) -> bool:
         return bool(message_text) and not message_text.isspace()
+
+    def get_message_sending_permission(self, contact_username: str) -> MessageSendingPermission:
+        normalized_username = contact_username.strip()
+        if not normalized_username:
+            return MessageSendingPermission(False, "Select a chat to send a message.")
+        if self._blocking_service.is_blocked(normalized_username):
+            return MessageSendingPermission(False, "You cannot send messages to blocked contacts.")
+        if normalized_username == self._logged_in_username:
+            return MessageSendingPermission(True)
+        if self._is_contact_or_accepted(normalized_username):
+            return MessageSendingPermission(True)
+
+        relationship_state = self._peer_relationship_store.get_relationship_state(
+            self._logged_in_username,
+            normalized_username,
+        )
+        if relationship_state in {None, PeerRelationshipState.NONE}:
+            return MessageSendingPermission(True)
+        if relationship_state == PeerRelationshipState.REQUEST_SENT:
+            return MessageSendingPermission(False, "You can only send one message until this user accepts you.")
+        if relationship_state == PeerRelationshipState.REQUEST_RECEIVED:
+            return MessageSendingPermission(False, "This user is not your contact yet.")
+        return MessageSendingPermission(True)
 
     def get_contact_last_seen_at(self, username: str) -> datetime:
         # TODO: fetch selected contact last-seen datetime from local database OR server [further discussion required]
@@ -162,6 +198,9 @@ class MessagingService:
         normalized_username = contact_username.strip()
         if not normalized_username or self._blocking_service.is_blocked(normalized_username):
             return False
+        permission = self.get_message_sending_permission(normalized_username)
+        if not permission.allowed:
+            return False
         sent_at = datetime.now()
         ttl, expire_at = self._build_message_expiration(normalized_username, sent_at)
         message = ChatMessageEnvelope(
@@ -180,6 +219,7 @@ class MessagingService:
         send_result = self._messaging_protocol.send_message(normalized_username, message)
         if not send_result.submitted:
             return False
+        self._mark_outgoing_non_contact_message_sent(normalized_username)
         if send_result.delivered:
             message.status = ChatMessageStatus.DELIVERED
         self._save_local_outgoing_message(normalized_username, message)
@@ -237,7 +277,7 @@ class MessagingService:
         )
         if not updated_message_ids:
             return []
-        if normalized_username != self._logged_in_username:
+        if normalized_username != self._logged_in_username and self._is_contact_or_accepted(normalized_username):
             for message_id in updated_message_ids:
                 self._messaging_protocol.send_read_ack(
                     normalized_username,
@@ -252,7 +292,11 @@ class MessagingService:
         if self._blocking_service.is_blocked(normalized_username):
             self._send_message_rejection(normalized_username, message.msg_id)
             return
+        if not self._can_accept_incoming_message(normalized_username):
+            self._send_message_rejection(normalized_username, message.msg_id)
+            return
         self._persist_incoming_envelope(message)
+        self._mark_incoming_non_contact_message_received(normalized_username)
         self._refresh_recent_contact(normalized_username)
         self._notify_incoming_message(normalized_username, message)
 
@@ -352,6 +396,38 @@ class MessagingService:
     def _normalize_username(self, username: str) -> str | None:
         normalized_username = username.strip()
         return normalized_username or None
+
+    def _is_contact_or_accepted(self, username: str) -> bool:
+        return (
+            self._contact_store.is_contact(self._logged_in_username, username)
+            or self._peer_relationship_store.is_accepted(self._logged_in_username, username)
+        )
+
+    def _can_accept_incoming_message(self, username: str) -> bool:
+        if username == self._logged_in_username:
+            return True
+        if self._is_contact_or_accepted(username):
+            return True
+        relationship_state = self._peer_relationship_store.get_relationship_state(self._logged_in_username, username)
+        return relationship_state in {None, PeerRelationshipState.NONE}
+
+    def _mark_outgoing_non_contact_message_sent(self, username: str) -> None:
+        if username == self._logged_in_username or self._is_contact_or_accepted(username):
+            return
+        self._peer_relationship_store.set_relationship_state(
+            self._logged_in_username,
+            username,
+            PeerRelationshipState.REQUEST_SENT,
+        )
+
+    def _mark_incoming_non_contact_message_received(self, username: str) -> None:
+        if username == self._logged_in_username or self._is_contact_or_accepted(username):
+            return
+        self._peer_relationship_store.set_relationship_state(
+            self._logged_in_username,
+            username,
+            PeerRelationshipState.REQUEST_RECEIVED,
+        )
 
     def _build_chat_items_with_timestamps(
         self,
