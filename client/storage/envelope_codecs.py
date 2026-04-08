@@ -7,9 +7,13 @@ from typing import Any, Generic, TypeVar
 
 from models.chat_message_status import ChatMessageStatus
 from models.envelope import (
+    AcceptFriendRequestEnvelope,
+    CancelFriendRequestEnvelope,
     ChatMessageEnvelope,
+    DeclineFriendRequestEnvelope,
     DestructTimerUpdateEnvelope,
     EnvelopeType,
+    FriendRequestEnvelope,
     MessageRejectedEnvelope,
     StorageRequiredEnvelope,
 )
@@ -20,6 +24,7 @@ from storage.database_types import StorageRequiredEnvelopeTimelineRow
 @dataclass(frozen=True, slots=True)
 class EnvelopeRowMetadata:
     msg_id: str | None = None
+    request_id: str | None = None
     status: str | None = None
     expire_at: datetime | None = None
 
@@ -95,6 +100,93 @@ class DestructTimerUpdateEnvelopeCodec(EnvelopeCodec[DestructTimerUpdateEnvelope
         )
 
 
+class FriendRequestEnvelopeCodec(EnvelopeCodec[FriendRequestEnvelope]):
+    envelope_type = EnvelopeType.FRIEND_REQUEST
+    envelope_class = FriendRequestEnvelope
+
+    def to_payload(self, envelope: FriendRequestEnvelope) -> dict[str, Any]:
+        return {
+            "intro_message": envelope.intro_message,
+        }
+
+    def to_metadata(self, envelope: FriendRequestEnvelope) -> EnvelopeRowMetadata:
+        return EnvelopeRowMetadata(request_id=envelope.request_id)
+
+    def from_row(self, row: StorageRequiredEnvelopeTimelineRow, payload: dict[str, Any]) -> FriendRequestEnvelope:
+        if row.request_id is None:
+            raise ValueError(f"Missing friend request metadata for timeline entry {row.id}")
+        return FriendRequestEnvelope(
+            sender=row.sender,
+            receiver=row.receiver,
+            sent_at=row.sent_at,
+            request_id=row.request_id,
+            intro_message=str(payload.get("intro_message", "")),
+        )
+
+
+class AcceptFriendRequestEnvelopeCodec(EnvelopeCodec[AcceptFriendRequestEnvelope]):
+    envelope_type = EnvelopeType.ACCEPT_FRIEND_REQUEST
+    envelope_class = AcceptFriendRequestEnvelope
+
+    def to_payload(self, envelope: AcceptFriendRequestEnvelope) -> dict[str, Any]:
+        return {}
+
+    def to_metadata(self, envelope: AcceptFriendRequestEnvelope) -> EnvelopeRowMetadata:
+        return EnvelopeRowMetadata(request_id=envelope.request_id)
+
+    def from_row(self, row: StorageRequiredEnvelopeTimelineRow, payload: dict[str, Any]) -> AcceptFriendRequestEnvelope:
+        if row.request_id is None:
+            raise ValueError(f"Missing accept-friend-request metadata for timeline entry {row.id}")
+        return AcceptFriendRequestEnvelope(
+            sender=row.sender,
+            receiver=row.receiver,
+            sent_at=row.sent_at,
+            request_id=row.request_id,
+        )
+
+
+class DeclineFriendRequestEnvelopeCodec(EnvelopeCodec[DeclineFriendRequestEnvelope]):
+    envelope_type = EnvelopeType.DECLINE_FRIEND_REQUEST
+    envelope_class = DeclineFriendRequestEnvelope
+
+    def to_payload(self, envelope: DeclineFriendRequestEnvelope) -> dict[str, Any]:
+        return {}
+
+    def to_metadata(self, envelope: DeclineFriendRequestEnvelope) -> EnvelopeRowMetadata:
+        return EnvelopeRowMetadata(request_id=envelope.request_id)
+
+    def from_row(self, row: StorageRequiredEnvelopeTimelineRow, payload: dict[str, Any]) -> DeclineFriendRequestEnvelope:
+        if row.request_id is None:
+            raise ValueError(f"Missing decline-friend-request metadata for timeline entry {row.id}")
+        return DeclineFriendRequestEnvelope(
+            sender=row.sender,
+            receiver=row.receiver,
+            sent_at=row.sent_at,
+            request_id=row.request_id,
+        )
+
+
+class CancelFriendRequestEnvelopeCodec(EnvelopeCodec[CancelFriendRequestEnvelope]):
+    envelope_type = EnvelopeType.CANCEL_FRIEND_REQUEST
+    envelope_class = CancelFriendRequestEnvelope
+
+    def to_payload(self, envelope: CancelFriendRequestEnvelope) -> dict[str, Any]:
+        return {}
+
+    def to_metadata(self, envelope: CancelFriendRequestEnvelope) -> EnvelopeRowMetadata:
+        return EnvelopeRowMetadata(request_id=envelope.request_id)
+
+    def from_row(self, row: StorageRequiredEnvelopeTimelineRow, payload: dict[str, Any]) -> CancelFriendRequestEnvelope:
+        if row.request_id is None:
+            raise ValueError(f"Missing cancel-friend-request metadata for timeline entry {row.id}")
+        return CancelFriendRequestEnvelope(
+            sender=row.sender,
+            receiver=row.receiver,
+            sent_at=row.sent_at,
+            request_id=row.request_id,
+        )
+
+
 class MessageRejectedEnvelopeCodec(EnvelopeCodec[MessageRejectedEnvelope]):
     envelope_type = EnvelopeType.MESSAGE_REJECTED
     envelope_class = MessageRejectedEnvelope
@@ -139,5 +231,9 @@ def build_default_envelope_codec_registry() -> EnvelopeCodecRegistry:
     registry = EnvelopeCodecRegistry()
     registry.register(ChatMessageEnvelopeCodec())
     registry.register(DestructTimerUpdateEnvelopeCodec())
+    registry.register(FriendRequestEnvelopeCodec())
+    registry.register(AcceptFriendRequestEnvelopeCodec())
+    registry.register(DeclineFriendRequestEnvelopeCodec())
+    registry.register(CancelFriendRequestEnvelopeCodec())
     registry.register(MessageRejectedEnvelopeCodec())
     return registry

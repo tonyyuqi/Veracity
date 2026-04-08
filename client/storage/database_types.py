@@ -126,6 +126,12 @@ class StorageRequiredEnvelopeTimelineRow(DatabaseBase):
             "msg_id",
         ),
         Index(
+            "ix_storage_required_envelope_owner_type_request_id",
+            "owner_username",
+            "envelope_type",
+            "request_id",
+        ),
+        Index(
             "ix_storage_required_envelope_owner_type_expire_at",
             "owner_username",
             "envelope_type",
@@ -148,6 +154,7 @@ class StorageRequiredEnvelopeTimelineRow(DatabaseBase):
     receiver: Mapped[str] = mapped_column(String, nullable=False)
     sent_at: Mapped[datetime] = mapped_column(nullable=False, index=True)
     msg_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
+    request_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
     status: Mapped[str | None] = mapped_column(
         String,
         nullable=True,

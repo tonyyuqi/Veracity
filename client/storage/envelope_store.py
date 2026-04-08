@@ -303,9 +303,10 @@ class EnvelopeStore:
         receiver: str,
         sent_at: datetime,
         msg_id: str = "",
+        request_id: str = "",
     ) -> bytes:
         return (
-            f"{owner_username}:{envelope_type.value}:payload:{sender}:{receiver}:{sent_at.isoformat()}:{msg_id}"
+            f"{owner_username}:{envelope_type.value}:payload:{sender}:{receiver}:{sent_at.isoformat()}:{msg_id}:{request_id}"
         ).encode("utf-8")
 
     def _build_row_from_envelope(
@@ -325,6 +326,7 @@ class EnvelopeStore:
             receiver=envelope.receiver,
             sent_at=envelope.sent_at,
             msg_id=metadata.msg_id,
+            request_id=metadata.request_id,
             status=metadata.status,
             expire_at=metadata.expire_at,
             sealed_payload=self._seal_payload(owner_username, codec.envelope_type, envelope, payload),
@@ -356,6 +358,7 @@ class EnvelopeStore:
                 receiver=envelope.receiver,
                 sent_at=envelope.sent_at,
                 msg_id=getattr(envelope, "msg_id", ""),
+                request_id=getattr(envelope, "request_id", ""),
             ),
         )
 
@@ -375,6 +378,7 @@ class EnvelopeStore:
                     receiver=timeline_row.receiver,
                     sent_at=timeline_row.sent_at,
                     msg_id=timeline_row.msg_id or "",
+                    request_id=timeline_row.request_id or "",
                 ),
             )
         )
