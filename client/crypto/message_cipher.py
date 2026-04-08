@@ -25,7 +25,7 @@ class MessageCipher:
     Encrypt / decrypt chat messages with a static shared key.
 
     Each message gets a fresh random nonce internally (via SecretCipher).
-    The context (AAD) binds ciphertext to a conversation so it cannot
+    The context (AAD) binds ciphertext to a chat so it cannot
     be transplanted between different chat sessions.
 
     When Double Ratchet is ready, replace this class with one that
@@ -33,13 +33,13 @@ class MessageCipher:
     remains the same.
     """
 
-    def __init__(self, shared_key: bytes, *, conversation_id: str) -> None:
+    def __init__(self, shared_key: bytes, *, chat_id: str) -> None:
         if len(shared_key) != 32:
             raise ValueError("shared_key must be 32 bytes")
-        if not conversation_id:
-            raise ValueError("conversation_id must not be empty")
+        if not chat_id:
+            raise ValueError("chat_id must not be empty")
         self._cipher = SecretCipher(shared_key)
-        self._context = f"msg:{conversation_id}".encode("utf-8")
+        self._context = f"msg:{chat_id}".encode("utf-8")
 
     def encrypt(self, plaintext: str) -> str:
         """

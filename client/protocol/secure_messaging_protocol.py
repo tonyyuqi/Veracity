@@ -7,7 +7,7 @@ from crypto.message_cipher import MessageCipher
 from models.envelope import BaseEnvelope
 from network.devices_api import DevicesAPI
 from network.messaging_api import MessagingAPI, SendPacketResult
-from protocol.conversation_protocol import ConversationProtocol
+from protocol.chat_protocol import ChatProtocol
 from protocol.envelope_protocol import EnvelopeProtocol
 from protocol.messaging_packet_protocol import MessagePacket, MessageWithX3DHInitPacket, MessagingPacketProtocol
 from protocol.x3dh_protocol import X3DHOutboundSession, X3DHProtocol
@@ -27,7 +27,7 @@ class SecureMessagingProtocol:
     def __init__(
         self,
         logged_in_username: str,
-        conversation_protocol: ConversationProtocol | None = None,
+        chat_protocol: ChatProtocol | None = None,
         envelope_protocol: EnvelopeProtocol | None = None,
         messaging_api: MessagingAPI | None = None,
         x3dh_packet_protocol: MessagingPacketProtocol | None = None,
@@ -38,7 +38,7 @@ class SecureMessagingProtocol:
         session_key_store: SessionKeyStore | None = None,
         access_token_store: AccessTokenStore | None = None,
     ) -> None:
-        self._conversation_protocol = conversation_protocol or ConversationProtocol(logged_in_username)
+        self._chat_protocol = chat_protocol or ChatProtocol(logged_in_username)
         self._envelope_protocol = envelope_protocol or EnvelopeProtocol()
         self._api = messaging_api or MessagingAPI(logged_in_username=logged_in_username)
         self._network_packet_protocol = x3dh_packet_protocol or MessagingPacketProtocol()
@@ -58,7 +58,7 @@ class SecureMessagingProtocol:
         session = self._x3dh_protocol.ensure_outbound_session(username)
         sealed_envelope = MessageCipher(
             session.shared_key,
-            conversation_id=self._conversation_protocol.conversation_id(username),
+            chat_id=self._chat_protocol.chat_id(username),
         ).encrypt(raw_envelope)
         packet = self._serialize_packet(session, sealed_envelope)
         return self._api.send_packet_to_contact(username, packet)
@@ -79,7 +79,7 @@ class SecureMessagingProtocol:
             return
         raw_envelope = MessageCipher(
             inbound_packet.shared_key,
-            conversation_id=self._conversation_protocol.conversation_id(username),
+            chat_id=self._chat_protocol.chat_id(username),
         ).decrypt(inbound_packet.sealed_message)
         envelope = self._envelope_protocol.deserialize_envelope(raw_envelope)
         for callback in list(self._incoming_envelope_callbacks):
