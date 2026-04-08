@@ -1,3 +1,28 @@
+"""
+Outbound (many-to-one: four trigger sites converge into one encrypted pipe)
+---------------------------------------------------------------------------
+
+  MessagingService                     MessagingProtocol        SecureMessagingProtocol
+  ─────────────────                    ─────────────────        ──────────────────────
+  send_message_to_contact ─→ ChatMsg ─┐
+  set_self_destruct_timer ─→ Timer   ─┤  _send_base_envelope   send_envelope
+  mark_visible_as_read    ─→ ReadAck ─┤  ──────────────────→   ─────────────→  encrypt
+  _send_message_rejection ─→ Reject  ─┘                                        + send
+
+  All four envelope types serialize to JSON, encrypt uniformly, and leave
+  over a single network call.  SecureMessagingProtocol never inspects the
+  envelope contents — it is opaque bytes in, opaque bytes out.
+
+Inbound (one-to-many: one decrypted stream fans out by envelope type)
+----------------------------------------------------------------------
+
+  Network → SecureMessagingProtocol → MessagingProtocol → MessagingService
+            decrypt + deserialize     isinstance dispatch  _handle_incoming_*
+                                        │
+                              ┌─────────┼──────────┬──────────────┐
+                              ▼         ▼          ▼              ▼
+                          ChatMsg    ReadAck     Timer         Reject
+"""
 from datetime import datetime, timedelta
 from dataclasses import dataclass
 from typing import Callable
