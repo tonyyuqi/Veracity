@@ -6,7 +6,13 @@ from gui.main_window_components.chat_view import MainWindowChatView
 from gui.main_window import MainWindow
 from gui.main_window_components.recent_contact_list import RecentContactContextMenuAction
 from models.chat_message_status import ChatMessageStatus
-from models.envelope import ChatMessageEnvelope, DestructTimerUpdateEnvelope, MessageRejectedEnvelope, TimestampEnvelope
+from models.envelope import (
+    ChatMessageEnvelope,
+    DestructTimerUpdateEnvelope,
+    MessageRejectedEnvelope,
+    StorageRequiredEnvelope,
+    TimestampEnvelope,
+)
 from services.blocking_service import BlockingService
 from services.contacts_service import ContactsService
 from services.message_destruction_service import MessageDestructionService
@@ -44,6 +50,9 @@ class MessagingController(QObject):
         self.chat_view: MainWindowChatView | None = None
         self._selected_contact_username = ""
         self._active_search_filter_text = ""
+        self._loaded_chat_messages: list[StorageRequiredEnvelope] = []
+        self._loaded_chat_has_more = False
+        self._loaded_chat_next_before_timeline_id: int | None = None
         self._message_expiration_timer: QTimer | None = None
         self._incoming_message_signal.connect(
             self._refresh_ui_for_incoming_message,
@@ -81,6 +90,7 @@ class MessagingController(QObject):
         self.chat_view = MainWindowChatView()
         self.chat_view.bind_self_destruct_timer_changed(self.handle_self_destruct_timer_changed)
         self.chat_view.bind_timeline_scrolled(self._sync_visible_messages_as_read)
+        self.chat_view.bind_load_older_messages_clicked(self.handle_load_older_messages)
         self.main_window.set_chat_view(self.chat_view)
         self.main_window.bind_send_message(self.handle_send_message)
         self._delete_expired_messages_and_refresh_ui()
@@ -139,11 +149,15 @@ class MessagingController(QObject):
         selected_username = self._selected_contact_username
 
         if not selected_username:
+            self._loaded_chat_messages = []
+            self._loaded_chat_has_more = False
+            self._loaded_chat_next_before_timeline_id = None
             self.chat_view.set_header("")
             self.chat_view.set_last_seen_at_label("")
             self.chat_view.set_message_destruct_timer_option(MessageDestructTimerOption.OFF)
+            self.chat_view.set_load_older_messages_visible(False)
             self.chat_view.clear_timeline()
-            self.main_window.set_message_sending_enabled(False, "Select a conversation to send a message.")
+            self.main_window.set_message_sending_enabled(False, "Select a contact to send a message.")
             self._schedule_next_message_expiration()
             return
 
@@ -155,24 +169,41 @@ class MessagingController(QObject):
         self.chat_view.set_message_destruct_timer_option(
             self.messaging_service.get_self_destruct_timer_option_for_contact(selected_username)
         )
-        self.chat_view.clear_timeline()
-
-        for item in self.messaging_service.get_contact_chat_items(selected_username):
-            if isinstance(item, TimestampEnvelope):
-                self.chat_view.add_timestamp(item)
-                continue
-            if isinstance(item, ChatMessageEnvelope):
-                self.chat_view.add_message(item, is_outgoing=item.is_outgoing(self._logged_in_username))
-                continue
-            if isinstance(item, DestructTimerUpdateEnvelope):
-                self.chat_view.add_destruct_timer_update_mark(item)
-                continue
-            if isinstance(item, MessageRejectedEnvelope):
-                self.chat_view.add_message_rejected_mark(item)
-        QTimer.singleShot(0, self.chat_view.scroll_to_bottom)
+        chat_page = self.messaging_service.get_contact_chat_page(selected_username)
+        self._loaded_chat_messages = list(chat_page.messages)
+        self._loaded_chat_has_more = chat_page.has_more
+        self._loaded_chat_next_before_timeline_id = chat_page.next_before_timeline_id
+        self._render_loaded_chat(scroll_to_bottom=True)
         self._update_message_sending_state()
-        self._sync_visible_messages_as_read()
-        self._schedule_next_message_expiration()
+
+    def handle_load_older_messages(self) -> None:
+        if (
+            self.chat_view is None
+            or not self._selected_contact_username
+            or not self._loaded_chat_has_more
+            or self._loaded_chat_next_before_timeline_id is None
+        ):
+            return
+
+        previous_scroll_value = self.chat_view.timeline_scrollbar_value()
+        previous_scroll_maximum = self.chat_view.timeline_scrollbar_maximum()
+        older_page = self.messaging_service.get_contact_chat_page(
+            self._selected_contact_username,
+            before_timeline_id=self._loaded_chat_next_before_timeline_id,
+        )
+        if not older_page.messages:
+            self._loaded_chat_has_more = False
+            self._loaded_chat_next_before_timeline_id = None
+            self.chat_view.set_load_older_messages_visible(False)
+            return
+
+        self._loaded_chat_messages = list(older_page.messages) + self._loaded_chat_messages
+        self._loaded_chat_has_more = older_page.has_more
+        self._loaded_chat_next_before_timeline_id = older_page.next_before_timeline_id
+        self._render_loaded_chat(
+            scroll_to_bottom=False,
+            restore_scroll=(previous_scroll_value, previous_scroll_maximum),
+        )
 
     def _refresh_recent_contact_list(self, filter_text: str | None = None) -> None:
         if self.main_window is None:
@@ -320,7 +351,7 @@ class MessagingController(QObject):
             return
         selected_username = self._selected_contact_username.strip()
         if not selected_username:
-            self.main_window.set_message_sending_enabled(False, "Select a conversation to send a message.")
+            self.main_window.set_message_sending_enabled(False, "Select a chat to send a message.")
             return
         if self.blocking_service.is_blocked(selected_username):
             self.main_window.set_message_sending_enabled(
@@ -337,3 +368,39 @@ class MessagingController(QObject):
 
     def _handle_contact_list_updated(self) -> None:
         self._refresh_recent_contact_list()
+
+    def _render_loaded_chat(
+        self,
+        *,
+        scroll_to_bottom: bool,
+        restore_scroll: tuple[int, int] | None = None,
+    ) -> None:
+        if self.chat_view is None:
+            return
+
+        self.chat_view.set_load_older_messages_visible(self._loaded_chat_has_more)
+        self.chat_view.clear_timeline()
+        for item in self.messaging_service.build_chat_items(self._loaded_chat_messages):
+            if isinstance(item, TimestampEnvelope):
+                self.chat_view.add_timestamp(item)
+                continue
+            if isinstance(item, ChatMessageEnvelope):
+                self.chat_view.add_message(item, is_outgoing=item.is_outgoing(self._logged_in_username))
+                continue
+            if isinstance(item, DestructTimerUpdateEnvelope):
+                self.chat_view.add_destruct_timer_update_mark(item)
+                continue
+            if isinstance(item, MessageRejectedEnvelope):
+                self.chat_view.add_message_rejected_mark(item)
+
+        if restore_scroll is not None:
+            previous_value, previous_maximum = restore_scroll
+            QTimer.singleShot(
+                0,
+                lambda: self.chat_view.restore_scroll_after_prepend(previous_value, previous_maximum),
+            )
+        elif scroll_to_bottom:
+            QTimer.singleShot(0, self.chat_view.scroll_to_bottom)
+
+        self._sync_visible_messages_as_read()
+        self._schedule_next_message_expiration()

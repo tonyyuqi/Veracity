@@ -1,10 +1,12 @@
 from datetime import datetime, timedelta
+from dataclasses import dataclass
 from typing import Callable
 from uuid import uuid4
 
 from configs import Configs
 from models.chat_message_status import ChatMessageStatus
 from models.envelope import (
+    BaseEnvelope,
     ChatMessageEnvelope,
     DestructTimerUpdateEnvelope,
     MessageRejectedEnvelope,
@@ -15,8 +17,15 @@ from models.envelope import (
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from protocol.messaging_protocol import MessagingProtocol
 from services.blocking_service import BlockingService
-from storage.envelope_store import EnvelopeStore
+from storage.envelope_store import EnvelopeStore, StorageRequiredEnvelopeEntryPage
 from storage.recent_contact_store import RecentContactStore
+
+
+@dataclass(frozen=True, slots=True)
+class ChatHistoryPage:
+    messages: list[StorageRequiredEnvelope]
+    has_more: bool
+    next_before_timeline_id: int | None
 
 
 class MessagingService:
@@ -75,28 +84,40 @@ class MessagingService:
         return datetime.now()
 
     def get_contact_chat_items(self, username: str) -> list[StorageRequiredEnvelope | TimestampEnvelope]:
+        return self.build_chat_items(self.get_contact_chat_page(username).messages)
+
+    def get_contact_chat_page(
+        self,
+        username: str,
+        *,
+        before_timeline_id: int | None = None,
+        limit: int | None = None,
+    ) -> ChatHistoryPage:
         if not username or username.isspace():
-            return []
+            return ChatHistoryPage(messages=[], has_more=False, next_before_timeline_id=None)
+
         owner_username = self._logged_in_username.strip()
         normalized_username = username.strip()
         if not owner_username or not normalized_username:
-            return []
+            return ChatHistoryPage(messages=[], has_more=False, next_before_timeline_id=None)
+        page_size = limit if limit is not None else Configs.CHAT_PAGE_SIZE
 
-        all_messages = self._envelope_store.all_envelopes(owner_username)
-        if normalized_username == owner_username:
-            messages = [
-                message for message in all_messages
-                if message.sender == owner_username and message.receiver == owner_username
-            ]
-        else:
-            messages = [
-                message for message in all_messages
-                if (
-                    (message.sender == owner_username and message.receiver == normalized_username)
-                    or (message.sender == normalized_username and message.receiver == owner_username)
-                )
-            ]
-        messages.sort(key=lambda message: message.sent_at)
+        page: StorageRequiredEnvelopeEntryPage = self._envelope_store.get_chat_page(
+            owner_username,
+            normalized_username,
+            limit=page_size,
+            before_timeline_id=before_timeline_id,
+        )
+        return ChatHistoryPage(
+            messages=[entry.envelope for entry in page.entries],
+            has_more=page.has_more,
+            next_before_timeline_id=page.next_before_timeline_id,
+        )
+
+    def build_chat_items(
+        self,
+        messages: list[StorageRequiredEnvelope],
+    ) -> list[BaseEnvelope]:
         return self._build_chat_items_with_timestamps(messages)
 
     def get_self_destruct_timer_option_for_contact(self, username: str) -> MessageDestructTimerOption:

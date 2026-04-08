@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import func, or_
+from typing_extensions import deprecated
 
 from crypto.secret_cipher import SecretCipher
 from models.chat_message_status import ChatMessageStatus
@@ -24,6 +26,19 @@ from storage.database_types import (
 )
 from storage.local_database import Database
 from storage.secret_key_provider import KeyringKeyProvider
+
+
+@dataclass(frozen=True, slots=True)
+class StorageRequiredEnvelopeEntry:
+    timeline_id: int
+    envelope: StorageRequiredEnvelope
+
+
+@dataclass(frozen=True, slots=True)
+class StorageRequiredEnvelopeEntryPage:
+    entries: list[StorageRequiredEnvelopeEntry]
+    has_more: bool
+    next_before_timeline_id: int | None
 
 
 class EnvelopeStore:
@@ -117,6 +132,7 @@ class EnvelopeStore:
             else:
                 raise TypeError("envelope should be a StorageRequiredEnvelope instance.")
 
+    @deprecated("Use `get_chat_page()` instead so callers can paginate one chat at a time.")
     def all_envelopes(self, logged_in_username: str) -> list[StorageRequiredEnvelope]:
         owner_username = _normalize_non_empty(logged_in_username, "owner_username")
         with self._db.session() as session:
@@ -230,6 +246,67 @@ class EnvelopeStore:
 
         timeline_items.sort(key=lambda item: (item[1].sent_at, item[0]))
         return [item[1] for item in timeline_items]
+
+    def get_chat_page(
+        self,
+        logged_in_username: str,
+        contact_username: str,
+        *,
+        limit: int = 50,
+        before_timeline_id: int | None = None,
+    ) -> StorageRequiredEnvelopeEntryPage:
+        owner_username = _normalize_non_empty(logged_in_username, "owner_username")
+        normalized_contact_username = _normalize_non_empty(contact_username, "contact_username")
+        if limit <= 0:
+            raise ValueError("`limit` must be positive")
+        if before_timeline_id is not None and before_timeline_id <= 0:
+            raise ValueError("`before_timeline_id` must be positive")
+
+        with self._db.session() as session:
+            query = (
+                session.query(StorageRequiredEnvelopeTimelineRow)
+                .filter(
+                    StorageRequiredEnvelopeTimelineRow.owner_username == owner_username,
+                    or_(
+                        (
+                            (StorageRequiredEnvelopeTimelineRow.sender == owner_username)
+                            & (StorageRequiredEnvelopeTimelineRow.receiver == normalized_contact_username)
+                        ),
+                        (
+                            (StorageRequiredEnvelopeTimelineRow.sender == normalized_contact_username)
+                            & (StorageRequiredEnvelopeTimelineRow.receiver == owner_username)
+                        ),
+                    ),
+                )
+            )
+            if before_timeline_id is not None:
+                query = query.filter(StorageRequiredEnvelopeTimelineRow.id < before_timeline_id)
+            timeline_rows = (
+                query.order_by(StorageRequiredEnvelopeTimelineRow.id.desc())
+                .limit(limit + 1)
+                .all()
+            )
+            has_more = len(timeline_rows) > limit
+            page_rows = timeline_rows[:limit]
+            envelope_rows_by_type = self._load_envelope_rows_by_type(session, page_rows)
+
+        entries = [
+            StorageRequiredEnvelopeEntry(
+                timeline_id=timeline_row.id,
+                envelope=self._build_envelope_from_timeline_row(
+                    owner_username,
+                    timeline_row,
+                    envelope_rows_by_type,
+                ),
+            )
+            for timeline_row in reversed(page_rows)
+        ]
+        next_before_timeline_id = min((entry.timeline_id for entry in entries), default=None) if has_more else None
+        return StorageRequiredEnvelopeEntryPage(
+            entries=entries,
+            has_more=has_more,
+            next_before_timeline_id=next_before_timeline_id,
+        )
 
     def get_latest_destruct_timer_option(
         self,
@@ -397,7 +474,7 @@ class EnvelopeStore:
             expired_rows = query.all()
             affected_contacts: set[str] = set()
             for timeline_row, chat_row in expired_rows:
-                affected_contacts.add(_conversation_peer_username(owner_username, timeline_row.sender, timeline_row.receiver))
+                affected_contacts.add(_chat_peer_username(owner_username, timeline_row.sender, timeline_row.receiver))
                 session.delete(timeline_row)
                 session.delete(chat_row)
         return affected_contacts
@@ -479,6 +556,124 @@ class EnvelopeStore:
             f"{owner_username}:{envelope_type.value}:{field_name}:{sender}:{receiver}:{sent_at.isoformat()}:{msg_id}"
         ).encode("utf-8")
 
+    def _load_envelope_rows_by_type(
+        self,
+        session,
+        timeline_rows: list[StorageRequiredEnvelopeTimelineRow],
+    ) -> dict[EnvelopeType, dict[int, object]]:
+        chat_ids: list[int] = []
+        timer_ids: list[int] = []
+        rejected_ids: list[int] = []
+
+        for timeline_row in timeline_rows:
+            envelope_type = EnvelopeType(timeline_row.envelope_type)
+            if envelope_type is EnvelopeType.CHAT_MESSAGE:
+                chat_ids.append(timeline_row.envelope_payload_id)
+            elif envelope_type is EnvelopeType.DESTRUCT_TIMER_UPDATE:
+                timer_ids.append(timeline_row.envelope_payload_id)
+            elif envelope_type is EnvelopeType.MESSAGE_REJECTED:
+                rejected_ids.append(timeline_row.envelope_payload_id)
+
+        return {
+            EnvelopeType.CHAT_MESSAGE: {
+                row.id: row
+                for row in session.query(ChatMessageEnvelopeRow)
+                .filter(ChatMessageEnvelopeRow.id.in_(chat_ids))
+                .all()
+            } if chat_ids else {},
+            EnvelopeType.DESTRUCT_TIMER_UPDATE: {
+                row.id: row
+                for row in session.query(DestructTimerUpdateEnvelopeRow)
+                .filter(DestructTimerUpdateEnvelopeRow.id.in_(timer_ids))
+                .all()
+            } if timer_ids else {},
+            EnvelopeType.MESSAGE_REJECTED: {
+                row.id: row
+                for row in session.query(MessageRejectedEnvelopeRow)
+                .filter(MessageRejectedEnvelopeRow.id.in_(rejected_ids))
+                .all()
+            } if rejected_ids else {},
+        }
+
+    def _build_envelope_from_timeline_row(
+        self,
+        owner_username: str,
+        timeline_row: StorageRequiredEnvelopeTimelineRow,
+        envelope_rows_by_type: dict[EnvelopeType, dict[int, object]],
+    ) -> StorageRequiredEnvelope:
+        envelope_type = EnvelopeType(timeline_row.envelope_type)
+        envelope_row = envelope_rows_by_type[envelope_type].get(timeline_row.envelope_payload_id)
+        if envelope_row is None:
+            raise ValueError(f"Missing envelope row for timeline entry {timeline_row.id}")
+
+        if envelope_type is EnvelopeType.CHAT_MESSAGE:
+            chat_row = envelope_row
+            return ChatMessageEnvelope(
+                sender=timeline_row.sender,
+                receiver=timeline_row.receiver,
+                msg_id=chat_row.msg_id,
+                sent_at=timeline_row.sent_at,
+                message_text=self._cipher.open_text(
+                    chat_row.sealed_message_text,
+                    context=self._field_context(
+                        owner_username=owner_username,
+                        envelope_type=EnvelopeType.CHAT_MESSAGE,
+                        field_name="message_text",
+                        sender=timeline_row.sender,
+                        receiver=timeline_row.receiver,
+                        sent_at=timeline_row.sent_at,
+                        msg_id=chat_row.msg_id,
+                    ),
+                ),
+                ttl=chat_row.ttl,
+                expire_at=chat_row.expire_at,
+                status=ChatMessageStatus(chat_row.status),
+            )
+
+        if envelope_type is EnvelopeType.DESTRUCT_TIMER_UPDATE:
+            update_row = envelope_row
+            return DestructTimerUpdateEnvelope(
+                sender=timeline_row.sender,
+                receiver=timeline_row.receiver,
+                new_timer=MessageDestructTimerOption(
+                    json.loads(
+                        self._cipher.open_text(
+                            update_row.sealed_new_timer,
+                            context=self._field_context(
+                                owner_username=owner_username,
+                                envelope_type=EnvelopeType.DESTRUCT_TIMER_UPDATE,
+                                field_name="new_timer",
+                                sender=timeline_row.sender,
+                                receiver=timeline_row.receiver,
+                                sent_at=timeline_row.sent_at,
+                            ),
+                        )
+                    )
+                ),
+                sent_at=timeline_row.sent_at,
+            )
+
+        if envelope_type is EnvelopeType.MESSAGE_REJECTED:
+            rejected_row = envelope_row
+            return MessageRejectedEnvelope(
+                sender=timeline_row.sender,
+                receiver=timeline_row.receiver,
+                sent_at=timeline_row.sent_at,
+                rejected_msg_id=self._cipher.open_text(
+                    rejected_row.sealed_rejected_msg_id,
+                    context=self._field_context(
+                        owner_username=owner_username,
+                        envelope_type=EnvelopeType.MESSAGE_REJECTED,
+                        field_name="rejected_msg_id",
+                        sender=timeline_row.sender,
+                        receiver=timeline_row.receiver,
+                        sent_at=timeline_row.sent_at,
+                    ),
+                ),
+            )
+
+        raise TypeError(f"Unsupported envelope type: {envelope_type!r}")
+
 def _normalize_non_empty(value: str, field_name: str) -> str:
     normalized = value.strip()
     if not normalized:
@@ -493,7 +688,7 @@ def _normalize_optional(value: str | None) -> str | None:
     return normalized or None
 
 
-def _conversation_peer_username(owner_username: str, sender: str, receiver: str) -> str:
+def _chat_peer_username(owner_username: str, sender: str, receiver: str) -> str:
     if sender == owner_username and receiver == owner_username:
         return owner_username
     if sender == owner_username:

@@ -452,6 +452,26 @@ QScrollArea#chatTimelineScroll {
     background-color: #eceff3;
 }
 
+QPushButton#chatLoadOlderButton {
+    min-width: 160px;
+    margin: 10px 0 6px 0;
+    padding: 5px 12px;
+    border: 1px solid #c3cad4;
+    border-radius: 12px;
+    color: #445066;
+    background-color: #f7f9fc;
+}
+
+QPushButton#chatLoadOlderButton:hover {
+    border: 1px solid #9eb0c6;
+    background-color: #ffffff;
+}
+
+QPushButton#chatLoadOlderButton:pressed {
+    border: 1px solid #879ab2;
+    background-color: #edf2f7;
+}
+
 QWidget#chatTimeline {
     background-color: #eceff3;
 }

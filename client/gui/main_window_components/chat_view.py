@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QHBoxLayout,
     QLabel,
     QMenu,
+    QPushButton,
     QScrollArea,
     QSizePolicy,
     QToolButton,
@@ -83,14 +84,27 @@ class MainWindowChatView(QWidget):
         timeline_content.setObjectName("chatTimeline")
         self.timeline_scroll.setWidget(timeline_content)
 
+        timeline_content_layout = QVBoxLayout()
+        timeline_content_layout.setContentsMargins(16, 14, 16, 14)
+        timeline_content_layout.setSpacing(8)
+        timeline_content_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        timeline_content.setLayout(timeline_content_layout)
+
+        self.load_older_button = QPushButton("Load older messages")
+        self.load_older_button.setObjectName("chatLoadOlderButton")
+        self.load_older_button.setVisible(False)
+        self.load_older_button.clicked.connect(self._handle_load_older_messages_clicked)
+        timeline_content_layout.addWidget(self.load_older_button, 0, Qt.AlignmentFlag.AlignHCenter)
+
         self.timeline_layout = QVBoxLayout()
-        self.timeline_layout.setContentsMargins(16, 14, 16, 14)
+        self.timeline_layout.setContentsMargins(0, 0, 0, 0)
         self.timeline_layout.setSpacing(8)
         self.timeline_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-        timeline_content.setLayout(self.timeline_layout)
+        timeline_content_layout.addLayout(self.timeline_layout, 1)
 
         self._status_labels: dict[str, QLabel] = {}
         self._message_rows_by_id: dict[str, MessageRowRef] = {}
+        self._load_older_messages_handler: Callable[[], None] | None = None
 
         root_layout.addWidget(header, 0)
         root_layout.addWidget(self.timeline_scroll, 1)
@@ -139,11 +153,17 @@ class MainWindowChatView(QWidget):
     def bind_timeline_scrolled(self, handler: Callable[[], None]) -> None:
         self.timeline_scroll.verticalScrollBar().valueChanged.connect(lambda _value: handler())
 
+    def bind_load_older_messages_clicked(self, handler: Callable[[], None]) -> None:
+        self._load_older_messages_handler = handler
+
     def set_header(self, title: str) -> None:
         self.header_title.setText(title)
 
     def set_last_seen_at_label(self, last_seen_at_text: str) -> None:
         self.last_seen_at_label.setText(last_seen_at_text)
+
+    def set_load_older_messages_visible(self, visible: bool) -> None:
+        self.load_older_button.setVisible(visible)
 
     def clear_timeline(self) -> None:
         self._status_labels.clear()
@@ -256,6 +276,20 @@ class MainWindowChatView(QWidget):
         scroll_bar = self.timeline_scroll.verticalScrollBar()
         scroll_bar.setValue(scroll_bar.maximum())
 
+    def timeline_scrollbar_value(self) -> int:
+        return self.timeline_scroll.verticalScrollBar().value()
+
+    def timeline_scrollbar_maximum(self) -> int:
+        return self.timeline_scroll.verticalScrollBar().maximum()
+
+    def restore_scroll_after_prepend(self, previous_value: int, previous_maximum: int) -> None:
+        timeline_content = self.timeline_scroll.widget()
+        if timeline_content is not None:
+            timeline_content.adjustSize()
+        self.timeline_layout.activate()
+        scroll_bar = self.timeline_scroll.verticalScrollBar()
+        scroll_bar.setValue(max(0, previous_value + (scroll_bar.maximum() - previous_maximum)))
+
     def _add_center_mark(self, text: str, object_name: str, vertical_margin: int) -> None:
         mark_label = QLabel(text)
         mark_label.setObjectName(object_name)
@@ -294,3 +328,7 @@ class MainWindowChatView(QWidget):
         style.unpolish(widget)
         style.polish(widget)
         widget.update()
+
+    def _handle_load_older_messages_clicked(self) -> None:
+        if self._load_older_messages_handler is not None:
+            self._load_older_messages_handler()
