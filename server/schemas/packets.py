@@ -20,6 +20,7 @@ class ServerRelayRequest(BaseModel):
     - The server never inspects or decrypts `payload` it is opaque ciphertext
     that only the recipient's client can read.
     """
+
     model_config = ConfigDict(extra="forbid")
 
     recipient: str = Field(min_length=3, max_length=20, pattern=USERNAME_PATTERN)
@@ -40,5 +41,6 @@ class ServerRelayResult(BaseModel):
     HTTP 404                       ->  recipient does not exist
     HTTP 507                       ->  recipient's queue is full
     """
+
     delivered: bool
     queued: bool

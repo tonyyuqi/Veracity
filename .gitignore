@@ -16,6 +16,7 @@ formal/tla/Alloy.app/
 *.iws
 *.ipr
 out/
+tmp/
 
 # macOS
 .DS_Store

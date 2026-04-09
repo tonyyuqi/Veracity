@@ -90,6 +90,24 @@ class SessionSharedKeyRow(DatabaseBase):
     )
 
 
+class RatchetStateRow(DatabaseBase):
+    """Per-peer Double Ratchet session state, encrypted at rest with SecretCipher.
+
+    The state_sealed blob contains a JSON object with all ratchet state variables
+    (root key, chain keys, DH keypair, counters, skipped message keys) plus
+    session metadata (identity keys, initiator flag).  Integrity is guaranteed
+    by SecretCipher's AES-256-GCM-SIV AEAD tag — no separate MAC needed.
+    """
+    __tablename__ = "ratchet_states"
+
+    username: Mapped[str] = mapped_column(String, primary_key=True)
+    peer_username: Mapped[str] = mapped_column(String, primary_key=True)
+    state_sealed: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+
 class UnackedX3DHInitRow(DatabaseBase):
     """
     If this row exists, it means we have sent an outbound X3DH handshake,

@@ -6,6 +6,8 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime
 
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+
 from crypto.secret_cipher import SecretCipher, SecretError
 from crypto.x3dh_key_agreement import x3dh_initiate, x3dh_respond
 from crypto.x3dh_keys import verify_prekey_bundle
@@ -25,6 +27,16 @@ logger = logging.getLogger(__name__)
 class X3DHOutboundSession:
     shared_key: bytes
     init_packet_metadata: MessageWithX3DHInitPacket | None = None
+    peer_spk_pub: bytes | None = None  # responder's signed prekey pub (for DR init)
+    peer_ik_pub: bytes | None = None   # responder's identity DH pub (for DR associated data)
+
+
+@dataclass(frozen=True, slots=True)
+class X3DHInboundResult:
+    """Returned by establish_inbound_session for Double Ratchet initialization."""
+    shared_key: bytes
+    spk_priv: bytes   # responder's SPK private key (becomes initial ratchet priv)
+    spk_pub: bytes    # responder's SPK public key  (becomes initial ratchet pub)
 
 
 class X3DHProtocol:
@@ -75,7 +87,7 @@ class X3DHProtocol:
             )
         return self._initiate_new_session(username)
 
-    def establish_inbound_session(self, username: str, packet: MessageWithX3DHInitPacket) -> bytes:
+    def establish_inbound_session(self, username: str, packet: MessageWithX3DHInitPacket) -> X3DHInboundResult:
         identity = self._require_identity_keys()
         spk_priv = self._prekey_store.get_signed_prekey_private(
             self._logged_in_username, packet.spk_id_responder,
@@ -92,9 +104,10 @@ class X3DHProtocol:
             ek_pub_initiator=base64.b64decode(packet.ek_pub_initiator),
             opk_priv_responder=opk_priv,
         )
+        spk_pub = X25519PrivateKey.from_private_bytes(spk_priv).public_key().public_bytes_raw()
         self._session_key_store.save_shared_key(self._logged_in_username, username, shared_key)
         self._delete_unacked_init(username)
-        return shared_key
+        return X3DHInboundResult(shared_key=shared_key, spk_priv=spk_priv, spk_pub=spk_pub)
 
     # ── private: new session initiation ─────────────────────────────
 
@@ -140,6 +153,8 @@ class X3DHProtocol:
         return X3DHOutboundSession(
             shared_key=init.shared_key,
             init_packet_metadata=_meta_dict_to_packet(meta),
+            peer_spk_pub=bundle.signed_prekey_pub,
+            peer_ik_pub=bundle.identity_dh_key,
         )
 
     # ── private: unacknowledged init persistence ───────────────────────────
