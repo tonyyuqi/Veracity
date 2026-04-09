@@ -238,8 +238,8 @@ class MainWindowChatView(QWidget):
             bubble_column = QVBoxLayout()
             bubble_column.setContentsMargins(0, 0, 0, 0)
             bubble_column.setSpacing(2)
-            bubble_column.addWidget(bubble)
-            bubble_column.addWidget(status_label)
+            bubble_column.addWidget(bubble, 0, Qt.AlignmentFlag.AlignRight)
+            bubble_column.addWidget(status_label, 0, Qt.AlignmentFlag.AlignRight)
 
             row_layout.addStretch(1)
             row_layout.addLayout(bubble_column, 0)
@@ -336,8 +336,8 @@ class MainWindowChatView(QWidget):
             bubble_column = QVBoxLayout()
             bubble_column.setContentsMargins(0, 0, 0, 0)
             bubble_column.setSpacing(2)
-            bubble_column.addWidget(bubble)
-            bubble_column.addWidget(status_label)
+            bubble_column.addWidget(bubble, 0, Qt.AlignmentFlag.AlignRight)
+            bubble_column.addWidget(status_label, 0, Qt.AlignmentFlag.AlignRight)
 
             row_layout.addStretch(1)
             row_layout.addLayout(bubble_column, 0)
