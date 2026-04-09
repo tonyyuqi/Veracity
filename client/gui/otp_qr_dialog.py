@@ -3,8 +3,8 @@ from collections.abc import Callable
 from urllib.parse import parse_qs, urlparse
 
 import qrcode  # pyright: ignore[reportMissingImports,reportMissingModuleSource]
-from PySide6.QtCore import Qt  # pyright: ignore[reportMissingImports]
-from PySide6.QtGui import QPixmap  # pyright: ignore[reportMissingImports]
+from PySide6.QtCore import QTimer, Qt  # pyright: ignore[reportMissingImports]
+from PySide6.QtGui import QKeySequence, QPixmap, QShortcut  # pyright: ignore[reportMissingImports]
 from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QApplication,
     QDialog,
@@ -32,6 +32,9 @@ class OTPQRDialog(QDialog):
         self._otp_uri = otp_uri
         self._first_otp_input: OTPDigitInput | None = None
         self._otp_verifier = otp_verifier
+        self._continue_button: QPushButton | None = None
+        self._enter_shortcut: QShortcut | None = None
+        self._numpad_enter_shortcut: QShortcut | None = None
         self.setWindowTitle("Set up 2-Step Verification")
         self.setModal(True)
         self.setFixedSize(420, 560)
@@ -75,6 +78,7 @@ class OTPQRDialog(QDialog):
         continue_button.setMinimumHeight(34)
         continue_button.setDefault(True)
         continue_button.clicked.connect(self._handle_continue_clicked)
+        self._continue_button = continue_button
 
         divider_layout = QHBoxLayout()
         left_line = QFrame()
@@ -140,6 +144,22 @@ class OTPQRDialog(QDialog):
         layout.addWidget(continue_button)
         layout.addStretch(1)
         self.setLayout(layout)
+        self._bind_shortcuts()
+        QTimer.singleShot(0, self._focus_first_otp_input)
+
+    def _bind_shortcuts(self) -> None:
+        self._enter_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Return), self)
+        self._enter_shortcut.activated.connect(self._trigger_continue)
+        self._numpad_enter_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Enter), self)
+        self._numpad_enter_shortcut.activated.connect(self._trigger_continue)
+
+    def _focus_first_otp_input(self) -> None:
+        if self._first_otp_input is not None:
+            self._first_otp_input.setFocus()
+
+    def _trigger_continue(self) -> None:
+        if self._continue_button is not None:
+            self._continue_button.click()
 
     def _handle_continue_clicked(self) -> None:
         if self._first_otp_input is None:

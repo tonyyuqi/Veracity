@@ -33,6 +33,7 @@ class RegisterWindow(QWidget):
         self.cancel_button = QPushButton("Cancel")
         self.cancel_button.setObjectName("secondaryButton")
         self.register_button.setObjectName("primaryButton")
+        self.register_button.setDefault(True)
 
         button_layout = QHBoxLayout()
         button_layout.addWidget(self.cancel_button, 1)
@@ -49,6 +50,9 @@ class RegisterWindow(QWidget):
         self.setLayout(layout)
 
         self.cancel_button.clicked.connect(self.close)
+        self.username_input.returnPressed.connect(self.register_button.click)
+        self.password_input.returnPressed.connect(self.register_button.click)
+        self.confirm_password_input.returnPressed.connect(self.register_button.click)
 
     def get_registration_data(self) -> tuple[str, str, str]:
         return (
