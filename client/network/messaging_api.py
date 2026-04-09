@@ -84,6 +84,9 @@ class MessagingAPI(BaseAPI):
             return
         self._packet_stream_client.start()
 
+    def stop_receiving_from_server(self) -> None:
+        self._packet_stream_client.stop()
+
     def _get_access_token(self) -> str:
         return self._access_token_store.get_access_token(self._logged_in_username) or ""
 

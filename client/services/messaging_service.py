@@ -198,6 +198,9 @@ class MessagingService:
     def start_receiving_from_server(self) -> None:
         self._messaging_protocol.start_receiving_from_server()
 
+    def stop_receiving_from_server(self) -> None:
+        self._messaging_protocol.stop_receiving_from_server()
+
     def mark_visible_messages_as_read(self, contact_username: str, visible_message_ids: list[str]) -> list[str]:
         if not contact_username:
             return []

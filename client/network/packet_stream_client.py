@@ -30,6 +30,8 @@ class PacketStreamClient:
 
         self._receive_thread: threading.Thread | None = None
         self._stop_receive_event = threading.Event()
+        self._connection_lock = threading.Lock()
+        self._active_connection = None
 
     def start(self) -> None:
         if self._receive_thread is not None and self._receive_thread.is_alive():
@@ -44,6 +46,13 @@ class PacketStreamClient:
 
     def stop(self) -> None:
         self._stop_receive_event.set()
+        with self._connection_lock:
+            ws_connection = self._active_connection
+        if ws_connection is not None:
+            try:
+                ws_connection.close()
+            except Exception:
+                pass
 
     def _run_receive_loop(self) -> None:
         reconnect_backoff_seconds = 1.0
@@ -61,6 +70,8 @@ class PacketStreamClient:
             ws_connection = None
             try:
                 ws_connection = websocket.create_connection(ws_url, timeout=self._timeout_seconds)
+                with self._connection_lock:
+                    self._active_connection = ws_connection
                 ws_connection.settimeout(self._socket_poll_interval_seconds)
                 reconnect_backoff_seconds = 1.0
                 last_heartbeat_time = time.monotonic()
@@ -91,6 +102,9 @@ class PacketStreamClient:
             except Exception as exc:
                 logger.warning("packet_stream.connection_error: %s", exc)
             finally:
+                with self._connection_lock:
+                    if self._active_connection is ws_connection:
+                        self._active_connection = None
                 if ws_connection is not None:
                     try:
                         ws_connection.close()

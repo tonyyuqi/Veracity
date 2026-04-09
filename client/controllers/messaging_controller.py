@@ -162,6 +162,11 @@ class MessagingController(QObject):
         self._load_selected_contact_chat()
         self.messaging_service.start_receiving_from_server()
 
+    def shutdown(self) -> None:
+        self.messaging_service.stop_receiving_from_server()
+        if self._message_expiration_timer is not None:
+            self._message_expiration_timer.stop()
+
     def _enqueue_incoming_message_update(self, username: str, message: ChatMessageEnvelope) -> None:
         self._incoming_message_signal.emit(username, message)
 

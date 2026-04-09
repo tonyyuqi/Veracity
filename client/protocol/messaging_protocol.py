@@ -97,6 +97,9 @@ class MessagingProtocol:
     def start_receiving_from_server(self) -> None:
         self._secure_messaging_protocol.start_receiving_from_server()
 
+    def stop_receiving_from_server(self) -> None:
+        self._secure_messaging_protocol.stop_receiving_from_server()
+
     # MARK: service layer callback registration
 
     def subscribe_to_incoming_messages(self, callback: Callable[[str, ChatMessageEnvelope], None]) -> None:

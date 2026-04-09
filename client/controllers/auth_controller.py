@@ -119,6 +119,8 @@ class AuthController:
         if not self.main_window.confirm_logout():
             return
 
+        if self.main_window_controller is not None:
+            self.main_window_controller.shutdown()
         logout_success, logout_message = self.auth_service.logout()
         if not logout_success:
             logger.warning("Server logout failed: %s", logout_message)

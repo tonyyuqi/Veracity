@@ -97,6 +97,9 @@ class SecureMessagingProtocol:
     def start_receiving_from_server(self) -> None:
         self._api.start_receiving_from_server()
 
+    def stop_receiving_from_server(self) -> None:
+        self._api.stop_receiving_from_server()
+
     def subscribe_to_incoming_envelopes(self, callback: Callable[[str, BaseEnvelope], None]) -> None:
         if callback not in self._incoming_envelope_callbacks:
             self._incoming_envelope_callbacks.append(callback)
