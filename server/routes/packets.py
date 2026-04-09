@@ -20,9 +20,14 @@ from services.queue import (
     enqueue_packet,
     fetch_queued_packets,
 )
+from services.recipient_devices import queued_packet_matches_active_device, verify_recipient_device
 
 router = APIRouter(tags=["packets"])
 logger = logging.getLogger(__name__)
+
+RECIPIENT_DEVICE_CHANGED_DETAIL = (
+    "Recipient active device changed; refusing delivery"
+)
 
 
 class _OnlineClientManager:
@@ -76,6 +81,12 @@ async def send_packet_via_server(
     req: ServerRelayRequest,
     authenticated_session: Annotated[AuthenticatedDeviceSession, Depends(require_authenticated_device_session)],
 ):
+    device_check = verify_recipient_device(authenticated_session.username, req.recipient)
+    if not device_check.recipient_exists:
+        raise HTTPException(status_code=404, detail="Recipient not found")
+    if device_check.device_changed:
+        raise HTTPException(status_code=409, detail=RECIPIENT_DEVICE_CHANGED_DETAIL)
+
     envelope = {
         "sender": authenticated_session.username,
         "receiver": req.recipient,
@@ -89,6 +100,7 @@ async def send_packet_via_server(
         recipient=req.recipient,
         sender=authenticated_session.username,
         payload=req.payload,
+        recipient_device_id=device_check.active_device_id,
     )
     if result is EnqueueResult.RECIPIENT_NOT_FOUND:
         raise HTTPException(status_code=404, detail="Recipient not found")
@@ -152,7 +164,16 @@ def _websocket_close_reason(exc: HTTPException) -> str:
 
 async def _drain_queued_packets(username: str, websocket: WebSocket) -> None:
     packets = fetch_queued_packets(username)
+    notified_pairs: set[tuple[str, str]] = set()
     for packet in packets:
+        if not queued_packet_matches_active_device(username, packet.recipient_device_id):
+            delete_queued_packet(packet.id)
+            pair = (packet.sender, username)
+            if pair not in notified_pairs:
+                await _notify_sender_of_device_change_refusal(packet.sender, username)
+                notified_pairs.add(pair)
+            continue
+
         envelope = {
             "sender": packet.sender,
             "receiver": username,
@@ -160,3 +181,15 @@ async def _drain_queued_packets(username: str, websocket: WebSocket) -> None:
         }
         await websocket.send_json(envelope)
         delete_queued_packet(packet.id)
+
+
+async def _notify_sender_of_device_change_refusal(sender: str, recipient: str) -> None:
+    await online_clients.send_packet(
+        sender,
+        {
+            "event": "server_delivery_refused",
+            "reason": "recipient_device_changed",
+            "peer": recipient,
+            "detail": RECIPIENT_DEVICE_CHANGED_DETAIL,
+        },
+    )

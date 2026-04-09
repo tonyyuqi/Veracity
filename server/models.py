@@ -137,5 +137,16 @@ class QueuedPacket(Base):
     recipient: Mapped[str] = mapped_column(String(20), index=True)
     sender: Mapped[str] = mapped_column(String(20))
     payload: Mapped[str] = mapped_column()
+    recipient_device_id: Mapped[str | None] = mapped_column(String(36), default=None)
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
     expires_at: Mapped[datetime] = mapped_column(index=True)
+
+
+class RecipientDeviceTrust(Base):
+    __tablename__ = "recipient_device_trust"
+
+    sender_username: Mapped[str] = mapped_column(String(20), primary_key=True)
+    recipient_username: Mapped[str] = mapped_column(String(20), primary_key=True)
+    trusted_device_id: Mapped[str] = mapped_column(String(36))
+    first_seen_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))

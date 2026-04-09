@@ -2,6 +2,8 @@ import pytest
 from starlette.websockets import WebSocketDisconnect
 
 from conftest import FIXED_TIMESTAMP, make_prekey_bundle_registration_payload, otp_from_uri
+from database import get_session
+from models import QueuedPacket
 
 
 def _register(client, username: str, password: str = "Password1!"):
@@ -120,3 +122,62 @@ def test_send_packet_rejects_missing_or_malformed_bearer_header(client):
     assert missing_header.json() == {"detail": "Unauthorized"}
     assert malformed_header.status_code == 401
     assert malformed_header.json() == {"detail": "Unauthorized"}
+
+
+def test_send_packet_rejects_recipient_with_changed_device(client):
+    _, alice_login = _register_and_login(client, username="alice")
+    _, bob_login = _register_and_login(client, username="bob")
+    _register_device(client, username="alice", access_token=alice_login["access_token"], seed=1)
+    _register_device(client, username="bob", access_token=bob_login["access_token"], seed=2)
+    alice_headers = _auth_headers(alice_login["access_token"])
+
+    first_response = client.post(
+        "/packets/send",
+        json={"recipient": "bob", "payload": "first hello"},
+        headers=alice_headers,
+    )
+    assert first_response.status_code == 200
+
+    _register_device(client, username="bob", access_token=bob_login["access_token"], seed=20)
+
+    with client.websocket_connect(f"/ws/packets?token={bob_login['access_token']}"):
+        response = client.post(
+            "/packets/send",
+            json={"recipient": "bob", "payload": "second hello"},
+            headers=alice_headers,
+        )
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "Recipient active device changed; refusing delivery",
+    }
+
+
+def test_drain_queued_packets_drops_messages_for_changed_recipient_device(client):
+    _, alice_login = _register_and_login(client, username="alice")
+    _, bob_login = _register_and_login(client, username="bob")
+    _register_device(client, username="alice", access_token=alice_login["access_token"], seed=1)
+    _register_device(client, username="bob", access_token=bob_login["access_token"], seed=2)
+
+    queued_response = client.post(
+        "/packets/send",
+        json={"recipient": "bob", "payload": "offline hello"},
+        headers=_auth_headers(alice_login["access_token"]),
+    )
+    assert queued_response.status_code == 200
+    assert queued_response.json() == {"queued": True}
+
+    _register_device(client, username="bob", access_token=bob_login["access_token"], seed=30)
+
+    with client.websocket_connect(f"/ws/packets?token={alice_login['access_token']}") as alice_ws:
+        with client.websocket_connect(f"/ws/packets?token={bob_login['access_token']}"):
+            notice = alice_ws.receive_json()
+
+    assert notice == {
+        "event": "server_delivery_refused",
+        "reason": "recipient_device_changed",
+        "peer": "bob",
+        "detail": "Recipient active device changed; refusing delivery",
+    }
+    with get_session() as session:
+        assert session.query(QueuedPacket).count() == 0

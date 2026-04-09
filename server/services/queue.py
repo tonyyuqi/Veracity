@@ -12,7 +12,12 @@ class EnqueueResult(StrEnum):
     QUEUE_FULL = "queue_full"
 
 
-def enqueue_packet(recipient: str, sender: str, payload: str) -> EnqueueResult:
+def enqueue_packet(
+    recipient: str,
+    sender: str,
+    payload: str,
+    recipient_device_id: str | None = None,
+) -> EnqueueResult:
     with get_session() as session:
         user = session.query(User).filter_by(username=recipient).one_or_none()
         if user is None:
@@ -24,6 +29,7 @@ def enqueue_packet(recipient: str, sender: str, payload: str) -> EnqueueResult:
             recipient=recipient,
             sender=sender,
             payload=payload,
+            recipient_device_id=recipient_device_id,
             expires_at=datetime.now(timezone.utc) + timedelta(seconds=cfg.queue.ttl_seconds),
         ))
         return EnqueueResult.QUEUED
