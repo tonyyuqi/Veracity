@@ -545,14 +545,24 @@ class MessagingController(QObject):
         if not selected_username:
             self.main_window.set_message_sending_enabled(False, "Select a chat to send a message.")
             return
+
         if selected_username == self._logged_in_username or self.contacts_service.is_contact(selected_username):
             permission = self.messaging_service.get_message_sending_permission(selected_username)
-        else:
-            permission = self.friend_request_service.get_friend_request_initiation_permission(selected_username)
-        if not permission.allowed:
-            self.main_window.set_message_sending_enabled(False, permission.reason)
+            if not permission.allowed:
+                self.main_window.set_message_sending_enabled(False, permission.reason)
+                return
+            self.main_window.set_message_sending_enabled(True, "Send a message.")
             return
-        self.main_window.set_message_sending_enabled(True)
+
+        if not self.contacts_service.is_contact(selected_username):  # redundant for better readability
+            permission = self.friend_request_service.get_friend_request_initiation_permission(selected_username)
+            if not permission.allowed:
+                self.main_window.set_message_sending_enabled(False, permission.reason)
+                return
+            self.main_window.set_message_sending_enabled(
+                True,
+                "You have not added this user as a friend. This message will be a friend request.",
+            )
 
     def _handle_message_request_accept_clicked(self, username: str) -> None:
         normalized_username = username.strip()
