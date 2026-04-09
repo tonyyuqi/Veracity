@@ -15,7 +15,10 @@ from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QVBoxLayout,
     QWidget,
 )
-from gui.main_window_components.message_request_prompt import MainWindowMessageRequestPromptWidget
+from gui.main_window_components.message_request_prompt import (
+    MainWindowMessageRequestPromptReceiverSideWidget,
+    MainWindowMessageRequestPromptSenderSideWidget,
+)
 from models.chat_message_status import ChatMessageStatus
 from models.envelope import (
     AcceptFriendRequestEnvelope,
@@ -117,6 +120,7 @@ class MainWindowChatView(QWidget):
         self._message_request_prompt_row: QWidget | None = None
         self._load_older_messages_handler: Callable[[], None] | None = None
         self._message_request_accept_handler: Callable[[str], None] | None = None
+        self._message_request_cancel_handler: Callable[[str], None] | None = None
         self._message_request_decline_handler: Callable[[str], None] | None = None
         self._message_request_block_handler: Callable[[str], None] | None = None
 
@@ -173,6 +177,9 @@ class MainWindowChatView(QWidget):
     def bind_message_request_accept_clicked(self, handler: Callable[[str], None]) -> None:
         self._message_request_accept_handler = handler
 
+    def bind_message_request_cancel_clicked(self, handler: Callable[[str], None]) -> None:
+        self._message_request_cancel_handler = handler
+
     def bind_message_request_decline_clicked(self, handler: Callable[[str], None]) -> None:
         self._message_request_decline_handler = handler
 
@@ -208,7 +215,7 @@ class MainWindowChatView(QWidget):
             display_text = f"Self-destruct timer set to {option.label}"
         else:
             display_text = "Self-destruct timer turned off"
-        self._add_center_mark(display_text, "chatDestructTimerUpdateMark", 6)
+        self._add_center_mark(display_text, "chatDefaultMark", 6)
 
     def add_message_rejected_mark(self, rejection: MessageRejectedEnvelope) -> None:
         self._add_center_mark(rejection.display_text, "chatRejectedMark", 6)
@@ -256,19 +263,11 @@ class MainWindowChatView(QWidget):
         self._add_center_mark("Friend request declined", "chatRejectedMark", 6)
 
     def add_friend_request_cancelled_mark(self) -> None:
-        self._add_center_mark("Friend request cancelled", "chatDestructTimerUpdateMark", 6)
+        self._add_center_mark("Friend request cancelled", "chatDefaultMark", 6)
 
-    def add_message_request_prompt(self, username: str) -> None:
+    def _add_message_request_prompt_widget(self, prompt: QWidget) -> None:
         if self._message_request_prompt_row is not None:
             return
-        prompt = MainWindowMessageRequestPromptWidget()
-        prompt.set_username(username)
-        if self._message_request_accept_handler is not None:
-            prompt.bind_accept_clicked(self._message_request_accept_handler)
-        if self._message_request_decline_handler is not None:
-            prompt.bind_decline_clicked(self._message_request_decline_handler)
-        if self._message_request_block_handler is not None:
-            prompt.bind_block_clicked(self._message_request_block_handler)
 
         row = QWidget()
         row.setObjectName("chatRow")
@@ -281,6 +280,24 @@ class MainWindowChatView(QWidget):
         row_layout.addStretch(1)
         self.timeline_layout.addWidget(row)
         self._message_request_prompt_row = row
+
+    def add_message_request_receiver_side_prompt(self, username: str) -> None:
+        prompt = MainWindowMessageRequestPromptReceiverSideWidget()
+        prompt.set_username(username)
+        if self._message_request_accept_handler is not None:
+            prompt.bind_accept_clicked(self._message_request_accept_handler)
+        if self._message_request_decline_handler is not None:
+            prompt.bind_decline_clicked(self._message_request_decline_handler)
+        if self._message_request_block_handler is not None:
+            prompt.bind_block_clicked(self._message_request_block_handler)
+        self._add_message_request_prompt_widget(prompt)
+
+    def add_message_request_sender_side_prompt(self, username: str) -> None:
+        prompt = MainWindowMessageRequestPromptSenderSideWidget()
+        prompt.set_username(username)
+        if self._message_request_cancel_handler is not None:
+            prompt.bind_cancel_clicked(self._message_request_cancel_handler)
+        self._add_message_request_prompt_widget(prompt)
 
     def remove_message_request_prompt(self) -> None:
         if self._message_request_prompt_row is None:

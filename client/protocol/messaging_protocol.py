@@ -6,6 +6,7 @@ from models.chat_message_status import ChatMessageStatus
 from models.envelope import (
     AcceptFriendRequestEnvelope,
     BaseEnvelope,
+    CancelFriendRequestEnvelope,
     ChatMessageEnvelope,
     FriendRequestEnvelope,
     DeclineFriendRequestEnvelope,
@@ -44,6 +45,7 @@ class MessagingProtocol:
         self._incoming_friend_request_callbacks: list[Callable[[str, FriendRequestEnvelope], None]] = []
         self._incoming_accept_friend_request_callbacks: list[Callable[[str, AcceptFriendRequestEnvelope], None]] = []
         self._incoming_decline_friend_request_callbacks: list[Callable[[str, DeclineFriendRequestEnvelope], None]] = []
+        self._incoming_cancel_friend_request_callbacks: list[Callable[[str, CancelFriendRequestEnvelope], None]] = []
         self._message_status_callbacks: list[Callable[[str, ChatMessageStatus], None]] = []
         self._incoming_envelope_dispatch: dict[type[BaseEnvelope], Callable[[str, BaseEnvelope], None]] = {
             ChatMessageEnvelope: self._notify_incoming_message,
@@ -53,6 +55,7 @@ class MessagingProtocol:
             FriendRequestEnvelope: self._notify_incoming_friend_request,
             AcceptFriendRequestEnvelope: self._notify_incoming_accept_friend_request,
             DeclineFriendRequestEnvelope: self._notify_incoming_decline_friend_request,
+            CancelFriendRequestEnvelope: self._notify_incoming_cancel_friend_request,
         }
         self._secure_messaging_protocol.subscribe_to_incoming_envelopes(self._on_incoming_envelope)
         self._api.subscribe_message_status_callback(self._on_network_message_status_changed)
@@ -87,6 +90,9 @@ class MessagingProtocol:
 
     def send_decline_friend_request(self, username: str, decline: DeclineFriendRequestEnvelope) -> bool:
         return self._secure_messaging_protocol.send_envelope(username, decline).submitted
+
+    def send_cancel_friend_request(self, username: str, cancel: CancelFriendRequestEnvelope) -> bool:
+        return self._secure_messaging_protocol.send_envelope(username, cancel).submitted
 
     def start_receiving_from_server(self) -> None:
         self._secure_messaging_protocol.start_receiving_from_server()
@@ -124,6 +130,10 @@ class MessagingProtocol:
     def subscribe_to_incoming_decline_friend_requests(self, callback: Callable[[str, DeclineFriendRequestEnvelope], None]) -> None:
         if callback not in self._incoming_decline_friend_request_callbacks:
             self._incoming_decline_friend_request_callbacks.append(callback)
+
+    def subscribe_to_incoming_cancel_friend_requests(self, callback: Callable[[str, CancelFriendRequestEnvelope], None]) -> None:
+        if callback not in self._incoming_cancel_friend_request_callbacks:
+            self._incoming_cancel_friend_request_callbacks.append(callback)
 
     # MARK: network layer event handlers
 
@@ -164,3 +174,7 @@ class MessagingProtocol:
     def _notify_incoming_decline_friend_request(self, username: str, decline: DeclineFriendRequestEnvelope) -> None:
         for callback in list(self._incoming_decline_friend_request_callbacks):
             callback(username, decline)
+
+    def _notify_incoming_cancel_friend_request(self, username: str, cancel: CancelFriendRequestEnvelope) -> None:
+        for callback in list(self._incoming_cancel_friend_request_callbacks):
+            callback(username, cancel)

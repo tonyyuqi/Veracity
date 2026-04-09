@@ -34,6 +34,7 @@ class MessagingController(QObject):
     _incoming_friend_request_signal = Signal(str, object)
     _incoming_accept_friend_request_signal = Signal(str, object)
     _incoming_decline_friend_request_signal = Signal(str, object)
+    _incoming_cancel_friend_request_signal = Signal(str, object)
     _incoming_message_rejected_signal = Signal(str, object)
     _message_status_signal = Signal(str, object)
     _destruct_timer_update_signal = Signal(str, object)
@@ -92,6 +93,10 @@ class MessagingController(QObject):
             self._refresh_ui_for_incoming_decline_friend_request,
             Qt.ConnectionType.QueuedConnection,
         )
+        self._incoming_cancel_friend_request_signal.connect(
+            self._refresh_ui_for_incoming_cancel_friend_request,
+            Qt.ConnectionType.QueuedConnection,
+        )
         self._incoming_message_rejected_signal.connect(
             self._refresh_ui_for_incoming_message_rejected,
             Qt.ConnectionType.QueuedConnection,
@@ -122,6 +127,9 @@ class MessagingController(QObject):
         self.friend_request_service.subscribe_to_incoming_decline_friend_requests(
             self._enqueue_incoming_decline_friend_request_update,
         )
+        self.friend_request_service.subscribe_to_incoming_cancel_friend_requests(
+            self._enqueue_incoming_cancel_friend_request_update,
+        )
         self.messaging_service.subscribe_to_incoming_message_rejections(self._enqueue_incoming_message_rejected_update)
         self.messaging_service.subscribe_to_message_status_updates(self._enqueue_message_status_update)
         self.messaging_service.subscribe_to_message_destruct_timer_updates(self._enqueue_destruct_timer_update)
@@ -140,6 +148,7 @@ class MessagingController(QObject):
         self.chat_view.bind_timeline_scrolled(self._sync_visible_messages_as_read)
         self.chat_view.bind_load_older_messages_clicked(self.handle_load_older_messages)
         self.chat_view.bind_message_request_accept_clicked(self._handle_message_request_accept_clicked)
+        self.chat_view.bind_message_request_cancel_clicked(self._handle_message_request_cancel_clicked)
         self.chat_view.bind_message_request_decline_clicked(self._handle_message_request_decline_clicked)
         self.chat_view.bind_message_request_block_clicked(self._handle_message_request_block_clicked)
         self.main_window.set_chat_view(self.chat_view)
@@ -168,6 +177,13 @@ class MessagingController(QObject):
         decline: DeclineFriendRequestEnvelope,
     ) -> None:
         self._incoming_decline_friend_request_signal.emit(username, decline)
+
+    def _enqueue_incoming_cancel_friend_request_update(
+        self,
+        username: str,
+        cancel: CancelFriendRequestEnvelope,
+    ) -> None:
+        self._incoming_cancel_friend_request_signal.emit(username, cancel)
 
     def _enqueue_incoming_message_rejected_update(self, username: str, rejection: MessageRejectedEnvelope) -> None:
         self._incoming_message_rejected_signal.emit(username, rejection)
@@ -199,8 +215,7 @@ class MessagingController(QObject):
         if self.chat_view is None or username != self._selected_contact_username:
             return
         self._append_chat_envelope(request)
-        if self.friend_request_service.should_show_message_request_prompt(username):
-            self.chat_view.add_message_request_prompt(username)
+        self._sync_message_request_prompt_for_selected_chat()
         self._update_message_sending_state()
         QTimer.singleShot(0, self.chat_view.scroll_to_bottom)
 
@@ -227,6 +242,19 @@ class MessagingController(QObject):
             return
         self.chat_view.remove_message_request_prompt()
         self._append_chat_envelope(decline)
+        self._update_message_sending_state()
+        QTimer.singleShot(0, self.chat_view.scroll_to_bottom)
+
+    @Slot(str, object)
+    def _refresh_ui_for_incoming_cancel_friend_request(
+        self,
+        username: str,
+        cancel: CancelFriendRequestEnvelope,
+    ) -> None:
+        if self.chat_view is None or username != self._selected_contact_username:
+            return
+        self.chat_view.remove_message_request_prompt()
+        self._append_chat_envelope(cancel)
         self._update_message_sending_state()
         QTimer.singleShot(0, self.chat_view.scroll_to_bottom)
 
@@ -431,6 +459,7 @@ class MessagingController(QObject):
         self.main_window.clear_message_input()
         self._append_chat_envelope(outgoing_envelope)
         self._update_message_sending_state()
+        self._sync_message_request_prompt_for_selected_chat()
         if self.chat_view is not None:
             QTimer.singleShot(0, self.chat_view.scroll_to_bottom)
 
@@ -551,6 +580,19 @@ class MessagingController(QObject):
                 QTimer.singleShot(0, self.chat_view.scroll_to_bottom)
             self._update_message_sending_state()
 
+    def _handle_message_request_cancel_clicked(self, username: str) -> None:
+        normalized_username = username.strip()
+        if not normalized_username:
+            return
+        if not self.friend_request_service.cancel_message_request(normalized_username):
+            return
+        if normalized_username == self._selected_contact_username:
+            if self.chat_view is not None:
+                self.chat_view.remove_message_request_prompt()
+                self.chat_view.add_friend_request_cancelled_mark()
+                QTimer.singleShot(0, self.chat_view.scroll_to_bottom)
+            self._update_message_sending_state()
+
     def _handle_message_request_block_clicked(self, username: str) -> None:
         normalized_username = username.strip()
         if not normalized_username or self.main_window is None:
@@ -575,19 +617,21 @@ class MessagingController(QObject):
             self._sync_message_request_prompt_for_selected_chat()
 
     def _handle_pending_peer_relationship_state_updated(self, update: PendingPeerRelationshipStateUpdate) -> None:
-        if update.new_state == PendingPeerRelationshipState.RECEIVED:
+        if update.new_state == PendingPeerRelationshipState.RECEIVED or update.new_state is None:
             self._refresh_recent_contact_list()
         if update.username == self._selected_contact_username:
             self._update_message_sending_state()
-            if update.new_state is None and self.chat_view is not None:
-                self.chat_view.remove_message_request_prompt()
+            self._sync_message_request_prompt_for_selected_chat()
 
     def _sync_message_request_prompt_for_selected_chat(self) -> None:
         if self.chat_view is None or not self._selected_contact_username:
             return
         selected_username = self._selected_contact_username
-        if self.friend_request_service.should_show_message_request_prompt(selected_username):
-            self.chat_view.add_message_request_prompt(selected_username)
+        pending_state = self.friend_request_service.get_pending_message_request_state(selected_username)
+        if pending_state == PendingPeerRelationshipState.RECEIVED:
+            self.chat_view.add_message_request_receiver_side_prompt(selected_username)
+        elif pending_state == PendingPeerRelationshipState.SENT:
+            self.chat_view.add_message_request_sender_side_prompt(selected_username)
         else:
             self.chat_view.remove_message_request_prompt()
 
@@ -605,8 +649,7 @@ class MessagingController(QObject):
         for item in self.messaging_service.build_chat_items_with_timestamps(self._loaded_chat_messages):
             self._render_chat_item(item)
 
-        if self.friend_request_service.should_show_message_request_prompt(self._selected_contact_username):
-            self.chat_view.add_message_request_prompt(self._selected_contact_username)
+        self._sync_message_request_prompt_for_selected_chat()
 
         if restore_scroll is not None:
             previous_value, previous_maximum = restore_scroll

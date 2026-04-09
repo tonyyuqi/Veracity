@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from models.envelope import (
     AcceptFriendRequestEnvelope,
+    CancelFriendRequestEnvelope,
     DeclineFriendRequestEnvelope,
     FriendRequestEnvelope,
     StorageRequiredEnvelope,
@@ -53,23 +54,22 @@ class FriendRequestService:
         self._incoming_friend_request_callbacks: list[Callable[[str, FriendRequestEnvelope], None]] = []
         self._incoming_accept_friend_request_callbacks: list[Callable[[str, AcceptFriendRequestEnvelope], None]] = []
         self._incoming_decline_friend_request_callbacks: list[Callable[[str, DeclineFriendRequestEnvelope], None]] = []
+        self._incoming_cancel_friend_request_callbacks: list[Callable[[str, CancelFriendRequestEnvelope], None]] = []
         self._pending_peer_relationship_state_update_callbacks: list[Callable[[PendingPeerRelationshipStateUpdate], None]] = []
         self._messaging_protocol.subscribe_to_incoming_friend_requests(self._handle_incoming_friend_request)
         self._messaging_protocol.subscribe_to_incoming_accept_friend_requests(self._handle_incoming_accept_friend_request)
         self._messaging_protocol.subscribe_to_incoming_decline_friend_requests(self._handle_incoming_decline_friend_request)
+        self._messaging_protocol.subscribe_to_incoming_cancel_friend_requests(self._handle_incoming_cancel_friend_request)
 
     def should_show_message_request_prompt(self, contact_username: str) -> bool:
-        normalized_username = contact_username.strip()
-        if not normalized_username:
-            return False
-        if self._blocking_service.is_blocked(normalized_username):
-            return False
-        return self.has_pending_incoming_friend_request(normalized_username)
+        return self.get_pending_message_request_state(contact_username) is not None
 
-    def has_pending_incoming_friend_request(self, contact_username: str) -> bool:
+    def get_pending_message_request_state(self, contact_username: str) -> PendingPeerRelationshipState | None:
         normalized_username = contact_username.strip()
         if not normalized_username:
-            return False
+            return None
+        if self._blocking_service.is_blocked(normalized_username):
+            return None
         pending_state = self._pending_peer_relationship_store.get_pending_state(
             self._logged_in_username,
             normalized_username,
@@ -79,8 +79,11 @@ class FriendRequestService:
             normalized_username,
         )
         if not active_request_id:
-            return False
-        return pending_state == PendingPeerRelationshipState.RECEIVED
+            return None
+        return pending_state
+
+    def has_pending_incoming_friend_request(self, contact_username: str) -> bool:
+        return self.get_pending_message_request_state(contact_username) == PendingPeerRelationshipState.RECEIVED
 
     def get_pending_request_unread_counts(self, usernames: list[str]) -> dict[str, int]:
         counts: dict[str, int] = {}
@@ -170,6 +173,35 @@ class FriendRequestService:
             self._messaging_protocol.send_decline_friend_request(normalized_username, decline)
         return True
 
+    def cancel_message_request(self, contact_username: str) -> bool:
+        normalized_username = contact_username.strip()
+        if not normalized_username:
+            return False
+        if self.get_pending_message_request_state(normalized_username) != PendingPeerRelationshipState.SENT:
+            return False
+        request_id = self._pending_peer_relationship_store.get_active_request_id(
+            self._logged_in_username,
+            normalized_username,
+        )
+        if not request_id:
+            return False
+        cancel = CancelFriendRequestEnvelope(
+            sender=self._logged_in_username,
+            receiver=normalized_username,
+            sent_at=datetime.now(),
+            request_id=request_id,
+        )
+        cleared = self._pending_peer_relationship_store.clear_pending_relationship(
+            self._logged_in_username,
+            normalized_username,
+        )
+        if not cleared:
+            return False
+        self._envelope_store.save_envelope(self._logged_in_username, cancel)
+        self._notify_pending_peer_relationship_state_updated(normalized_username, None)
+        self._messaging_protocol.send_cancel_friend_request(normalized_username, cancel)
+        return True
+
     def send_friend_request(self, contact_username: str, intro_message: str) -> FriendRequestEnvelope | None:
         normalized_username = contact_username.strip()
         if not normalized_username or not self._can_send_intro_message(intro_message):
@@ -218,6 +250,13 @@ class FriendRequestService:
     ) -> None:
         if callback not in self._incoming_decline_friend_request_callbacks:
             self._incoming_decline_friend_request_callbacks.append(callback)
+
+    def subscribe_to_incoming_cancel_friend_requests(
+        self,
+        callback: Callable[[str, CancelFriendRequestEnvelope], None],
+    ) -> None:
+        if callback not in self._incoming_cancel_friend_request_callbacks:
+            self._incoming_cancel_friend_request_callbacks.append(callback)
 
     def subscribe_to_pending_peer_relationship_state_updates(
         self,
@@ -279,6 +318,24 @@ class FriendRequestService:
         self._notify_pending_peer_relationship_state_updated(normalized_username, None)
         self._notify_incoming_decline_friend_request(normalized_username, decline)
 
+    def _handle_incoming_cancel_friend_request(self, username: str, cancel: CancelFriendRequestEnvelope) -> None:
+        normalized_username = self._normalize_username(username)
+        if normalized_username is None:
+            return
+        active_request_id = self._pending_peer_relationship_store.get_active_request_id(
+            self._logged_in_username,
+            normalized_username,
+        )
+        if active_request_id and active_request_id != cancel.request_id:
+            return
+        self._persist_incoming_envelope(cancel)
+        self._pending_peer_relationship_store.clear_pending_relationship(
+            self._logged_in_username,
+            normalized_username,
+        )
+        self._notify_pending_peer_relationship_state_updated(normalized_username, None)
+        self._notify_incoming_cancel_friend_request(normalized_username, cancel)
+
     def _persist_incoming_envelope(self, envelope: StorageRequiredEnvelope) -> None:
         self._envelope_store.save_envelope(self._logged_in_username, envelope)
 
@@ -338,6 +395,10 @@ class FriendRequestService:
     def _notify_incoming_decline_friend_request(self, username: str, decline: DeclineFriendRequestEnvelope) -> None:
         for callback in list(self._incoming_decline_friend_request_callbacks):
             callback(username, decline)
+
+    def _notify_incoming_cancel_friend_request(self, username: str, cancel: CancelFriendRequestEnvelope) -> None:
+        for callback in list(self._incoming_cancel_friend_request_callbacks):
+            callback(username, cancel)
 
     def _notify_pending_peer_relationship_state_updated(
         self,
