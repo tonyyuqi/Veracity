@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QMessageBox  # pyright: ignore[reportMissingImport
 from gui.main_window_components.chat_view import MainWindowChatView
 from gui.main_window import MainWindow
 from gui.peer_fingerprint_dialog import PeerFingerprintDialog
+from gui.self_fingerprint_dialog import SelfFingerprintDialog
 from gui.main_window_components.recent_contact_list import RecentContactContextMenuAction
 from models.chat_message_status import ChatMessageStatus
 from models.pending_peer_relationship_state import PendingPeerRelationshipState
@@ -167,6 +168,7 @@ class MessagingController(QObject):
         self.chat_view.bind_view_peer_fingerprint_clicked(self._handle_view_peer_fingerprint_requested)
         self.main_window.set_chat_view(self.chat_view)
         self.main_window.bind_send_message(self.handle_send_message)
+        self.main_window.bind_self_fingerprint_clicked(self._handle_view_own_fingerprint_requested)
         self._delete_expired_messages_and_update_ui()
         self._refresh_recent_contact_list()
         self._load_selected_contact_chat()
@@ -829,3 +831,22 @@ class MessagingController(QObject):
             self._append_chat_envelope(trust_envelope)
             self._schedule_scroll_to_bottom_and_sync_visible_reads()
         self._update_message_sending_state()
+
+    def _handle_view_own_fingerprint_requested(self) -> None:
+        if self.main_window is None:
+            return
+        identity_view = self.messaging_service.get_own_identity_fingerprint_view()
+        if identity_view is None:
+            QMessageBox.warning(
+                self.main_window,
+                "Fingerprint unavailable",
+                "Your local identity fingerprint is not available yet.",
+            )
+            return
+        dialog = SelfFingerprintDialog(
+            identity_view.username,
+            identity_view.device_id,
+            identity_view.fingerprint,
+            self.main_window,
+        )
+        dialog.exec()

@@ -30,6 +30,7 @@ from typing import Callable
 from uuid import uuid4
 
 from configs import Configs
+from crypto.fingerprint import compute_peer_fingerprint
 from models.chat_message_status import ChatMessageStatus
 from models.envelope import (
     BaseEnvelope,
@@ -50,6 +51,7 @@ from services.envelope_service import EnvelopeService, StorageRequiredEnvelopeEn
 from services.peer_identity_service import PeerIdentityService
 from services.recent_contact_service import RecentContactService
 from network.messaging_api import PeerIdentitySnapshot, SendPacketResult, ServerRefusedAck
+from storage.identity_key_store import IdentityKeyStore
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +59,13 @@ class ChatHistoryPage:
     messages: list[StorageRequiredEnvelope]
     has_more: bool
     next_before_timeline_id: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class OwnIdentityFingerprintView:
+    username: str
+    device_id: str
+    fingerprint: str
 
 
 class MessagingService:
@@ -69,6 +78,7 @@ class MessagingService:
         envelope_service: EnvelopeService | None = None,
         recent_contact_service: RecentContactService | None = None,
         peer_identity_service: PeerIdentityService | None = None,
+        identity_key_store: IdentityKeyStore | None = None,
     ) -> None:
         self._logged_in_username = logged_in_username
         self._messaging_protocol = messaging_protocol or MessagingProtocol(logged_in_username)
@@ -80,6 +90,7 @@ class MessagingService:
         )
         self._recent_contact_service = recent_contact_service or RecentContactService(logged_in_username=logged_in_username)
         self._peer_identity_service = peer_identity_service or PeerIdentityService(logged_in_username=logged_in_username)
+        self._identity_key_store = identity_key_store or IdentityKeyStore()
         self._incoming_message_callbacks: list[Callable[[str, ChatMessageEnvelope], None]] = []
         self._incoming_message_rejection_callbacks: list[Callable[[str, MessageRejectedEnvelope], None]] = []
         self._message_status_callbacks: list[Callable[[str, ChatMessageStatus], None]] = []
@@ -145,6 +156,22 @@ class MessagingService:
         if not normalized_username:
             return None
         return self._peer_identity_service.current_peer_fingerprint(normalized_username)
+
+    def get_own_identity_fingerprint_view(self) -> OwnIdentityFingerprintView | None:
+        if not self._logged_in_username:
+            return None
+        identity = self._identity_key_store.get(self._logged_in_username)
+        if identity is None:
+            return None
+        return OwnIdentityFingerprintView(
+            username=self._logged_in_username,
+            device_id=identity.device_id,
+            fingerprint=compute_peer_fingerprint(
+                identity.device_id,
+                identity.signing_pub,
+                identity.dh_pub,
+            ),
+        )
 
     def trust_contact_identity(self, username: str) -> tuple[bool, str, TrustPeerIdentityEnvelope | None]:
         normalized_username = username.strip()

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from crypto.fingerprint import compute_peer_fingerprint
 from storage.peer_identity_store import PeerIdentityRecord, PeerIdentityStore
-from utils.fingerprint_utils import compute_peer_fingerprint
 
 
 @dataclass(frozen=True, slots=True)

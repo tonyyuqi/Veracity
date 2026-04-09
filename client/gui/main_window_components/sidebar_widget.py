@@ -53,9 +53,18 @@ class MainWindowSidebarWidget(QFrame):
         self.logout_button.setIconSize(QSize(30, 30))
         self.logout_button.setToolTip("Logout")
 
+        self.self_fingerprint_button = QToolButton()
+        self.self_fingerprint_button.setObjectName("identityFingerprintButton")
+        self.self_fingerprint_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self.self_fingerprint_button.setIcon(load_icon("fingerprint_qr.svg"))
+        self.self_fingerprint_button.setIconSize(QSize(30, 30))
+        self.self_fingerprint_button.setToolTip("Show your fingerprint")
+
         layout.addWidget(self.messages_button)
         layout.addWidget(self.contacts_and_friend_requests_button)
         layout.addStretch(1)
+        layout.addWidget(self.self_fingerprint_button)
+        layout.addSpacing(4)
         layout.addWidget(self.logout_button)
 
     def bind_messages_clicked(self, handler) -> None:
@@ -66,6 +75,9 @@ class MainWindowSidebarWidget(QFrame):
 
     def bind_logout_clicked(self, handler) -> None:
         self.logout_button.clicked.connect(handler)
+
+    def bind_self_fingerprint_clicked(self, handler) -> None:
+        self.self_fingerprint_button.clicked.connect(handler)
 
     def update_section_button_selection(self, section: MainWindowSidebarSection) -> None:
         for target_section, button in self.section_buttons.items():

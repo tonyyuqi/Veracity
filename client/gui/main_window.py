@@ -223,6 +223,9 @@ class MainWindow(QWidget):
     def bind_logout_clicked(self, handler) -> None:
         self.sidebar.bind_logout_clicked(handler)
 
+    def bind_self_fingerprint_clicked(self, handler) -> None:
+        self.sidebar.bind_self_fingerprint_clicked(handler)
+
     def prompt_new_message_contact_username(self) -> str | None:
         dialog = NewMessageContactPromptDialog(self)
         if dialog.exec() != NewMessageContactPromptDialog.DialogCode.Accepted:
