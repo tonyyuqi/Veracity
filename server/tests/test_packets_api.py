@@ -58,7 +58,7 @@ def test_send_packet_delivers_to_online_destination(client):
         )
 
         assert response.status_code == 200
-        assert response.json() == {"delivered": True, "queued": False}
+        assert response.json() == {"queued": False}
 
         pushed = bob_ws.receive_json()
         assert pushed["sender"] == "alice"
@@ -78,7 +78,7 @@ def test_send_packet_reports_offline_destination(client):
     )
 
     assert response.status_code == 200
-    assert response.json() == {"delivered": False, "queued": True}
+    assert response.json() == {"queued": True}
 
 
 def test_send_packet_requires_active_device_session(client):

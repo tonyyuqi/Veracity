@@ -7,9 +7,10 @@ Outbound (many-to-one: four trigger sites converge into one encrypted pipe)
   send_message_to_contact ─→ ChatMsg ─┐
   set_self_destruct_timer ─→ Timer   ─┤  _send_base_envelope   send_envelope
   mark_visible_as_read    ─→ ReadAck ─┤  ──────────────────→   ─────────────→  encrypt
-  _send_message_rejection ─→ Reject  ─┘                                        + send
+  _send_delivery_ack      ─→ Ack     ─┤                                        + send
+  _send_message_rejection ─→ Reject  ─┘
 
-  All four envelope types serialize to JSON, encrypt uniformly, and leave
+  All five envelope types serialize to JSON, encrypt uniformly, and leave
   over a single network call.  SecureMessagingProtocol never inspects the
   envelope contents — it is opaque bytes in, opaque bytes out.
 
@@ -19,9 +20,9 @@ Inbound (one-to-many: one decrypted stream fans out by envelope type)
   Network → SecureMessagingProtocol → MessagingProtocol → MessagingService
             decrypt + deserialize     isinstance dispatch  _handle_incoming_*
                                         │
-                              ┌─────────┼──────────┬──────────────┐
-                              ▼         ▼          ▼              ▼
-                          ChatMsg    ReadAck     Timer         Reject
+                              ┌─────────┼──────────────┬──────────┬──────────────┐
+                              ▼         ▼              ▼          ▼              ▼
+                          ChatMsg  DeliveryAck      ReadAck     Timer         Reject
 """
 from datetime import datetime, timedelta
 from dataclasses import dataclass
@@ -33,11 +34,12 @@ from models.chat_message_status import ChatMessageStatus
 from models.envelope import (
     BaseEnvelope,
     ChatMessageEnvelope,
+    DeliveryAckEnvelope,
     DestructTimerUpdateEnvelope,
     MessageRejectedEnvelope,
     ReadAckEnvelope,
-    TimestampEnvelope,
     StorageRequiredEnvelope,
+    TimestampEnvelope,
 )
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from protocol.messaging_protocol import MessagingProtocol
@@ -78,10 +80,10 @@ class MessagingService:
         self._message_status_callbacks: list[Callable[[str, ChatMessageStatus], None]] = []
         self._destruct_timer_update_callbacks: list[Callable[[str, DestructTimerUpdateEnvelope], None]] = []
         self._messaging_protocol.subscribe_to_incoming_messages(self._handle_incoming_message)
+        self._messaging_protocol.subscribe_to_incoming_delivery_acks(self._handle_incoming_delivery_ack)
         self._messaging_protocol.subscribe_to_incoming_destruct_timer_updates(self._handle_incoming_destruct_timer_update)
         self._messaging_protocol.subscribe_to_incoming_read_acks(self._handle_incoming_read_ack)
         self._messaging_protocol.subscribe_to_incoming_message_rejections(self._handle_incoming_message_rejected)
-        self._messaging_protocol.subscribe_to_incoming_message_status_updates(self._handle_incoming_message_status_update)
 
     # MARK: controller layer query interfaces
 
@@ -162,8 +164,6 @@ class MessagingService:
         send_result = self._messaging_protocol.send_message(normalized_username, message)
         if not send_result.submitted:
             return None
-        if send_result.delivered:
-            message.status = ChatMessageStatus.DELIVERED
         self._save_local_outgoing_message(normalized_username, message)
         self._notify_message_status_updated(message.msg_id, message.status)
         return message
@@ -235,7 +235,12 @@ class MessagingService:
             return
         self._persist_incoming_envelope(message)
         self._add_recent_contact_if_missing(normalized_username)
+        self._send_delivery_ack(normalized_username, message.msg_id)
         self._notify_incoming_message(normalized_username, message)
+
+    def _handle_incoming_delivery_ack(self, _username: str, delivery_ack: DeliveryAckEnvelope) -> None:
+        if self._update_local_message_status(delivery_ack.msg_id, ChatMessageStatus.DELIVERED):
+            self._notify_message_status_updated(delivery_ack.msg_id, ChatMessageStatus.DELIVERED)
 
     def _handle_incoming_destruct_timer_update(
         self,
@@ -249,11 +254,7 @@ class MessagingService:
         self._notify_destruct_timer_updated(normalized_username, timer_update)
 
     def _handle_incoming_read_ack(self, _username: str, read_ack: ReadAckEnvelope) -> None:
-        if self._envelope_service.update_chat_message_status(
-            self._logged_in_username,
-            read_ack.msg_id,
-            ChatMessageStatus.READ,
-        ):
+        if self._update_local_message_status(read_ack.msg_id, ChatMessageStatus.READ):
             self._notify_message_status_updated(read_ack.msg_id, ChatMessageStatus.READ)
 
     def _handle_incoming_message_rejected(self, username: str, rejection: MessageRejectedEnvelope) -> None:
@@ -261,15 +262,8 @@ class MessagingService:
         if normalized_username is None:
             return
         self._persist_incoming_envelope(rejection)
-        self._envelope_service.update_chat_message_status(
-            self._logged_in_username,
-            rejection.rejected_msg_id,
-            ChatMessageStatus.REJECTED,
-        )
+        self._update_local_message_status(rejection.rejected_msg_id, ChatMessageStatus.REJECTED)
         self._notify_incoming_message_rejection(normalized_username, rejection)
-
-    def _handle_incoming_message_status_update(self, message_id: str, status: ChatMessageStatus) -> None:
-        self._notify_message_status_updated(message_id, status)
 
     def _notify_message_status_updated(self, message_id: str, status: ChatMessageStatus) -> None:
         for callback in list(self._message_status_callbacks):
@@ -327,6 +321,23 @@ class MessagingService:
                 sent_at=datetime.now(),
                 rejected_msg_id=rejected_msg_id,
             ),
+        )
+
+    def _send_delivery_ack(self, username: str, msg_id: str) -> None:
+        if not msg_id or username == self._logged_in_username:
+            return
+        self._messaging_protocol.send_delivery_ack(
+            username,
+            DeliveryAckEnvelope(msg_id=msg_id),
+        )
+
+    def _update_local_message_status(self, msg_id: str, status: ChatMessageStatus) -> bool:
+        if not msg_id:
+            return False
+        return self._envelope_service.update_chat_message_status(
+            self._logged_in_username,
+            msg_id,
+            status,
         )
 
     def _normalize_username(self, username: str) -> str | None:

@@ -20,6 +20,7 @@ from models.message_destruct_timer_option import MessageDestructTimerOption
 class EnvelopeType(StrEnum):
     """For finding the right envelope type when deserializing packets from the network layer"""
     CHAT_MESSAGE = "chat_message"
+    DELIVERY_ACK = "delivery_ack"
     READ_ACK = "read_ack"
     DESTRUCT_TIMER_UPDATE = "destruct_timer_update"
     MESSAGE_REJECTED = "message_rejected"
@@ -33,6 +34,7 @@ class EnvelopeType(StrEnum):
     def network_envelope_types() -> dict["EnvelopeType", type["BaseEnvelope"]]:
         return {
             EnvelopeType.CHAT_MESSAGE: ChatMessageEnvelope,
+            EnvelopeType.DELIVERY_ACK: DeliveryAckEnvelope,
             EnvelopeType.READ_ACK: ReadAckEnvelope,
             EnvelopeType.DESTRUCT_TIMER_UPDATE: DestructTimerUpdateEnvelope,
             EnvelopeType.MESSAGE_REJECTED: MessageRejectedEnvelope,
@@ -89,6 +91,11 @@ class ChatMessageEnvelope(StorageRequiredEnvelope):
 
 @dataclass
 class ReadAckEnvelope(BaseEnvelope):
+    msg_id: str
+
+
+@dataclass
+class DeliveryAckEnvelope(BaseEnvelope):
     msg_id: str
 
 

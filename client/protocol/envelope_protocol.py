@@ -9,6 +9,7 @@ from models.envelope import (
     BaseEnvelope,
     CancelFriendRequestEnvelope,
     DeclineFriendRequestEnvelope,
+    DeliveryAckEnvelope,
     EnvelopeType,
     FriendRequestEnvelope,
     MessageRejectedEnvelope,
@@ -72,6 +73,10 @@ class EnvelopeProtocol:
             raw_ttl = decoded.get("ttl")
             decoded["ttl"] = int(raw_ttl) if raw_ttl is not None else None
             decoded["status"] = ChatMessageStatus(str(decoded.get("status", ChatMessageStatus.SENT.value)))
+            return decoded
+
+        if envelope_type == EnvelopeType.DELIVERY_ACK:
+            decoded["msg_id"] = str(decoded.get("msg_id", ""))
             return decoded
 
         if envelope_type == EnvelopeType.DESTRUCT_TIMER_UPDATE:

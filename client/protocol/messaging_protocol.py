@@ -2,15 +2,15 @@ from __future__ import annotations
 
 from typing import Callable
 
-from models.chat_message_status import ChatMessageStatus
 from models.envelope import (
     AcceptFriendRequestEnvelope,
     BaseEnvelope,
     CancelFriendRequestEnvelope,
     ChatMessageEnvelope,
-    FriendRequestEnvelope,
     DeclineFriendRequestEnvelope,
+    DeliveryAckEnvelope,
     DestructTimerUpdateEnvelope,
+    FriendRequestEnvelope,
     MessageRejectedEnvelope,
     ReadAckEnvelope,
 )
@@ -39,6 +39,7 @@ class MessagingProtocol:
         )
 
         self._incoming_message_callbacks: list[Callable[[str, ChatMessageEnvelope], None]] = []
+        self._incoming_delivery_ack_callbacks: list[Callable[[str, DeliveryAckEnvelope], None]] = []
         self._incoming_destruct_timer_update_callbacks: list[Callable[[str, DestructTimerUpdateEnvelope], None]] = []
         self._incoming_read_ack_callbacks: list[Callable[[str, ReadAckEnvelope], None]] = []
         self._incoming_message_rejected_callbacks: list[Callable[[str, MessageRejectedEnvelope], None]] = []
@@ -46,9 +47,9 @@ class MessagingProtocol:
         self._incoming_accept_friend_request_callbacks: list[Callable[[str, AcceptFriendRequestEnvelope], None]] = []
         self._incoming_decline_friend_request_callbacks: list[Callable[[str, DeclineFriendRequestEnvelope], None]] = []
         self._incoming_cancel_friend_request_callbacks: list[Callable[[str, CancelFriendRequestEnvelope], None]] = []
-        self._message_status_callbacks: list[Callable[[str, ChatMessageStatus], None]] = []
         self._incoming_envelope_dispatch: dict[type[BaseEnvelope], Callable[[str, BaseEnvelope], None]] = {
             ChatMessageEnvelope: self._notify_incoming_message,
+            DeliveryAckEnvelope: self._notify_incoming_delivery_ack,
             DestructTimerUpdateEnvelope: self._notify_incoming_destruct_timer_update,
             ReadAckEnvelope: self._notify_incoming_read_ack,
             MessageRejectedEnvelope: self._notify_incoming_message_rejected,
@@ -58,12 +59,6 @@ class MessagingProtocol:
             CancelFriendRequestEnvelope: self._notify_incoming_cancel_friend_request,
         }
         self._secure_messaging_protocol.subscribe_to_incoming_envelopes(self._on_incoming_envelope)
-        self._api.subscribe_message_status_callback(self._on_network_message_status_changed)
-
-    # service layer query interface
-
-    def get_contacts_unread_counts(self, contact_usernames: list[str]) -> dict[str, int]:
-        return {}
 
     def get_friend_requests(self) -> list[str]:
         return self._api.request_friend_requests_from_server()
@@ -72,6 +67,9 @@ class MessagingProtocol:
 
     def send_message(self, username: str, chat_message: ChatMessageEnvelope) -> SendPacketResult:
         return self._secure_messaging_protocol.send_envelope(username, chat_message)
+
+    def send_delivery_ack(self, username: str, delivery_ack: DeliveryAckEnvelope) -> bool:
+        return self._secure_messaging_protocol.send_envelope(username, delivery_ack).submitted
 
     def send_destruct_timer_update(self, username: str, new_destruct_timer: DestructTimerUpdateEnvelope) -> bool:
         return self._secure_messaging_protocol.send_envelope(username, new_destruct_timer).submitted
@@ -106,6 +104,10 @@ class MessagingProtocol:
         if callback not in self._incoming_message_callbacks:
             self._incoming_message_callbacks.append(callback)
 
+    def subscribe_to_incoming_delivery_acks(self, callback: Callable[[str, DeliveryAckEnvelope], None]) -> None:
+        if callback not in self._incoming_delivery_ack_callbacks:
+            self._incoming_delivery_ack_callbacks.append(callback)
+
     def subscribe_to_incoming_destruct_timer_updates(self, callback: Callable[[str, DestructTimerUpdateEnvelope], None]) -> None:
         if callback not in self._incoming_destruct_timer_update_callbacks:
             self._incoming_destruct_timer_update_callbacks.append(callback)
@@ -113,10 +115,6 @@ class MessagingProtocol:
     def subscribe_to_incoming_read_acks(self, callback: Callable[[str, ReadAckEnvelope], None]) -> None:
         if callback not in self._incoming_read_ack_callbacks:
             self._incoming_read_ack_callbacks.append(callback)
-
-    def subscribe_to_incoming_message_status_updates(self, callback: Callable[[str, ChatMessageStatus], None]) -> None:
-        if callback not in self._message_status_callbacks:
-            self._message_status_callbacks.append(callback)
 
     def subscribe_to_incoming_message_rejections(self, callback: Callable[[str, MessageRejectedEnvelope], None]) -> None:
         if callback not in self._incoming_message_rejected_callbacks:
@@ -145,14 +143,13 @@ class MessagingProtocol:
         if handler is not None:
             handler(username, envelope)
 
-    def _on_network_message_status_changed(self, message_id: str, status: str | ChatMessageStatus) -> None:
-        normalized_status = ChatMessageStatus(str(status))
-        for callback in list(self._message_status_callbacks):
-            callback(message_id, normalized_status)
-
     def _notify_incoming_message(self, username: str, message: ChatMessageEnvelope) -> None:
         for callback in list(self._incoming_message_callbacks):
             callback(username, message)
+
+    def _notify_incoming_delivery_ack(self, username: str, delivery_ack: DeliveryAckEnvelope) -> None:
+        for callback in list(self._incoming_delivery_ack_callbacks):
+            callback(username, delivery_ack)
 
     def _notify_incoming_destruct_timer_update(self,username: str, timer_update: DestructTimerUpdateEnvelope) -> None:
         for callback in list(self._incoming_destruct_timer_update_callbacks):

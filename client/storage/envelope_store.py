@@ -262,7 +262,10 @@ class EnvelopeStore:
                 )
                 .one_or_none()
             )
-            if timeline_row is None or timeline_row.status == status.value:
+            if timeline_row is None:
+                return False
+            current_status = ChatMessageStatus(timeline_row.status or ChatMessageStatus.SENT.value)
+            if not current_status.can_advance_to(status):
                 return False
             timeline_row.status = status.value
         return True

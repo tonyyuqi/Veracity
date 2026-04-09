@@ -81,9 +81,9 @@ async def send_packet_via_server(
         "receiver": req.recipient,
         "payload": req.payload,
     }
-    delivered = await online_clients.send_packet(req.recipient, envelope)
-    if delivered > 0:
-        return ServerRelayResult(delivered=True, queued=False)
+    delivered_count = await online_clients.send_packet(req.recipient, envelope)
+    if delivered_count > 0:
+        return ServerRelayResult(queued=False)
 
     result = enqueue_packet(
         recipient=req.recipient,
@@ -95,7 +95,7 @@ async def send_packet_via_server(
     if result is EnqueueResult.QUEUE_FULL:
         raise HTTPException(status_code=507, detail="Recipient queue is full")
 
-    return ServerRelayResult(delivered=False, queued=True)
+    return ServerRelayResult(queued=True)
 
 
 @router.websocket("/ws/packets")

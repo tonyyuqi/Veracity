@@ -36,11 +36,10 @@ class ServerRelayResult(BaseModel):
     """
     Reports what the server did with the relayed packet:
 
-    delivered=True,  queued=False  ->  recipient was online, pushed in real time
-    delivered=False, queued=True   ->  recipient was offline, stored for later
-    HTTP 404                       ->  recipient does not exist
-    HTTP 507                       ->  recipient's queue is full
+    queued=False    ->  recipient was online, pushed in real time
+    queued=True     ->  recipient was offline, stored for later
+    HTTP 404        ->  recipient does not exist
+    HTTP 507        ->  recipient's queue is full
     """
 
-    delivered: bool
     queued: bool
