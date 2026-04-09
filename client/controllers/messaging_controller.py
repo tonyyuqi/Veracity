@@ -25,6 +25,7 @@ from services.friend_request_service import FriendRequestService, PendingPeerRel
 from services.message_destruction_service import MessageDestructionService
 from services.messaging_service import MessagingService
 from services.recent_contact_service import RecentContactService
+from services.user_lookup_service import UserLookupService
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from utils.datetime_utils import DatetimeUtils
 
@@ -49,6 +50,7 @@ class MessagingController(QObject):
         contacts_service: ContactsService | None = None,
         blocking_service: BlockingService | None = None,
         message_destruction_service: MessageDestructionService | None = None,
+        user_lookup_service: UserLookupService | None = None,
     ) -> None:
         super().__init__()
         self._logged_in_username = logged_in_username
@@ -70,6 +72,7 @@ class MessagingController(QObject):
         self.message_destruction_service = message_destruction_service or MessageDestructionService(
             logged_in_username=logged_in_username,
         )
+        self.user_lookup_service = user_lookup_service or UserLookupService(logged_in_username=logged_in_username)
         self.main_window: MainWindow | None = None
         self.chat_view: MainWindowChatView | None = None
         self._selected_contact_username = ""
@@ -386,7 +389,15 @@ class MessagingController(QObject):
         new_contact_username = self.main_window.prompt_new_message_contact_username()
         if not new_contact_username:
             return
-        self.open_chat_with_contact(new_contact_username)
+        lookup_result = self.user_lookup_service.lookup_existing_user(new_contact_username)
+        resolved_username = lookup_result.username or new_contact_username.strip().lower()
+        if not lookup_result.is_success:
+            self.main_window.inform_user_lookup_failed(lookup_result.message)
+            return
+        if not lookup_result.exists:
+            self.main_window.inform_user_not_found(resolved_username)
+            return
+        self.open_chat_with_contact(resolved_username)
 
     def open_chat_with_contact(self, username: str) -> None:
         if self.main_window is None or not username:

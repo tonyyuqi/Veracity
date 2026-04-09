@@ -284,6 +284,20 @@ class MainWindow(QWidget):
             reason or "You cannot send a friend request right now.",
         )
 
+    def inform_user_not_found(self, username: str) -> None:
+        QMessageBox.information(
+            self,
+            "User Not Found",
+            f"No user named @{username} exists.",
+        )
+
+    def inform_user_lookup_failed(self, message: str) -> None:
+        QMessageBox.warning(
+            self,
+            "User Lookup Failed",
+            message or "Unable to verify that username right now.",
+        )
+
     def _show_section_and_sync_all_panes(self, section: MainWindowSidebarSection) -> None:
         self.sidebar.update_section_button_selection(section)
         self.list_stack.setCurrentIndex(int(section))
