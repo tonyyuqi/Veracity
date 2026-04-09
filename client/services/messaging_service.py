@@ -54,12 +54,6 @@ class ChatHistoryPage:
     next_before_timeline_id: int | None
 
 
-@dataclass(frozen=True, slots=True)
-class MessageSendingPermission:
-    allowed: bool
-    reason: str | None = None
-
-
 class MessagingService:
     def __init__(
         self,
@@ -98,18 +92,6 @@ class MessagingService:
 
     def can_send_message(self, message_text: str) -> bool:
         return bool(message_text) and not message_text.isspace()
-
-    def get_message_sending_permission(self, contact_username: str) -> MessageSendingPermission:
-        normalized_username = contact_username.strip()
-        if not normalized_username:
-            return MessageSendingPermission(False, "Select a chat to send a message.")
-        if self._blocking_service.is_blocked(normalized_username):
-            return MessageSendingPermission(False, "You cannot send messages to blocked contacts.")
-        if normalized_username == self._logged_in_username:
-            return MessageSendingPermission(True)
-        if self._is_contact(normalized_username):
-            return MessageSendingPermission(True)
-        return MessageSendingPermission(False, "This user is not your contact yet.")
 
     def get_contact_last_seen_at(self, username: str) -> datetime:
         # TODO: fetch selected contact last-seen datetime from local database OR server [further discussion required]
@@ -160,8 +142,7 @@ class MessagingService:
         normalized_username = contact_username.strip()
         if not normalized_username or self._blocking_service.is_blocked(normalized_username):
             return None
-        permission = self.get_message_sending_permission(normalized_username)
-        if not permission.allowed:
+        if normalized_username != self._logged_in_username and not self._is_contact(normalized_username):
             return None
         sent_at = datetime.now()
         ttl, expire_at = self._build_message_expiration(normalized_username, sent_at)

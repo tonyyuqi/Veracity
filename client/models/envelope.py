@@ -103,7 +103,7 @@ class MessageRejectedEnvelope(StorageRequiredEnvelope):
 
     @property
     def display_text(self) -> str:
-        return "You are not in the recipient's contacts and cannot send more messages."
+        return "You are not in the recipient's contacts and cannot send messages."
 
 
 @dataclass

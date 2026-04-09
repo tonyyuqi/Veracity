@@ -561,11 +561,11 @@ class MessagingController(QObject):
             self.main_window.set_message_sending_enabled(False, "Select a chat to send a message.")
             return
 
+        if self.blocking_service.is_blocked(selected_username):
+            self.main_window.set_message_sending_enabled(False, "You cannot send messages to blocked contacts.")
+            return
+
         if selected_username == self._logged_in_username or self.contacts_service.is_contact(selected_username):
-            permission = self.messaging_service.get_message_sending_permission(selected_username)
-            if not permission.allowed:
-                self.main_window.set_message_sending_enabled(False, permission.reason)
-                return
             self.main_window.set_message_sending_enabled(True, "Send a message.")
             return
 
