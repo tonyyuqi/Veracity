@@ -4,7 +4,7 @@ from PySide6.QtCore import Qt  # pyright: ignore[reportMissingImports]
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget  # pyright: ignore[reportMissingImports]
 
 
-class _MainWindowMessageRequestPromptBaseWidget(QWidget):
+class MainWindowMessageRequestPromptBaseWidget(QWidget):
     def __init__(
         self,
         *,
@@ -62,7 +62,7 @@ class _MainWindowMessageRequestPromptBaseWidget(QWidget):
         self._username = username.strip()
 
 
-class MainWindowMessageRequestPromptReceiverSideWidget(_MainWindowMessageRequestPromptBaseWidget):
+class MainWindowMessageRequestPromptReceiverSideWidget(MainWindowMessageRequestPromptBaseWidget):
     _TITLE_TEXT = "This user has sent you a friend request."
     _SUBTITLE_TEXT = (
         "This may happen because you recently removed this user, "
@@ -118,7 +118,7 @@ class MainWindowMessageRequestPromptReceiverSideWidget(_MainWindowMessageRequest
             self._block_handler(self._username)
 
 
-class MainWindowMessageRequestPromptSenderSideWidget(_MainWindowMessageRequestPromptBaseWidget):
+class MainWindowMessageRequestPromptSenderSideWidget(MainWindowMessageRequestPromptBaseWidget):
     _TITLE_TEXT = "Friend request sent."
     _SUBTITLE_TEXT = "You can cancel this request before the other user responds."
 

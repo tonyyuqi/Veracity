@@ -4,7 +4,7 @@ from PySide6.QtCore import Qt  # pyright: ignore[reportMissingImports]
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QPushButton, QVBoxLayout, QWidget  # pyright: ignore[reportMissingImports]
 
 
-class _MainWindowFriendRequestDetailBaseWidget(QWidget):
+class MainWindowFriendRequestDetailBaseWidget(QWidget):
     def __init__(
         self,
         *,
@@ -54,7 +54,7 @@ class _MainWindowFriendRequestDetailBaseWidget(QWidget):
         self._subtitle_label.setText(self._subtitle_text.format(username=self._username))
 
 
-class MainWindowFriendRequestReceiverDetailWidget(_MainWindowFriendRequestDetailBaseWidget):
+class MainWindowFriendRequestReceiverDetailWidget(MainWindowFriendRequestDetailBaseWidget):
     _TITLE_TEXT = "Incoming friend request"
     _SUBTITLE_TEXT = "@{username} wants to add you as a contact."
 
@@ -107,7 +107,7 @@ class MainWindowFriendRequestReceiverDetailWidget(_MainWindowFriendRequestDetail
             self._block_handler(self._username)
 
 
-class MainWindowFriendRequestSenderDetailWidget(_MainWindowFriendRequestDetailBaseWidget):
+class MainWindowFriendRequestSenderDetailWidget(MainWindowFriendRequestDetailBaseWidget):
     _TITLE_TEXT = "Friend request sent"
     _SUBTITLE_TEXT = "You sent a friend request to @{username}."
 
