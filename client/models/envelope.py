@@ -23,6 +23,10 @@ class EnvelopeType(StrEnum):
     READ_ACK = "read_ack"
     DESTRUCT_TIMER_UPDATE = "destruct_timer_update"
     MESSAGE_REJECTED = "message_rejected"
+    FRIEND_REQUEST = "friend_request"
+    ACCEPT_FRIEND_REQUEST = "accept_friend_request"
+    DECLINE_FRIEND_REQUEST = "decline_friend_request"
+    CANCEL_FRIEND_REQUEST = "cancel_friend_request"
     TIMESTAMP = "timestamp"
 
     @staticmethod
@@ -32,6 +36,10 @@ class EnvelopeType(StrEnum):
             EnvelopeType.READ_ACK: ReadAckEnvelope,
             EnvelopeType.DESTRUCT_TIMER_UPDATE: DestructTimerUpdateEnvelope,
             EnvelopeType.MESSAGE_REJECTED: MessageRejectedEnvelope,
+            EnvelopeType.FRIEND_REQUEST: FriendRequestEnvelope,
+            EnvelopeType.ACCEPT_FRIEND_REQUEST: AcceptFriendRequestEnvelope,
+            EnvelopeType.DECLINE_FRIEND_REQUEST: DeclineFriendRequestEnvelope,
+            EnvelopeType.CANCEL_FRIEND_REQUEST: CancelFriendRequestEnvelope,
         }
 
     @classmethod
@@ -96,6 +104,27 @@ class MessageRejectedEnvelope(StorageRequiredEnvelope):
     @property
     def display_text(self) -> str:
         return "You are not in the recipient's contacts and cannot send more messages."
+
+
+@dataclass
+class FriendRequestEnvelope(StorageRequiredEnvelope):
+    request_id: str
+    intro_message: str
+
+
+@dataclass
+class AcceptFriendRequestEnvelope(StorageRequiredEnvelope):
+    request_id: str
+
+
+@dataclass
+class DeclineFriendRequestEnvelope(StorageRequiredEnvelope):
+    request_id: str
+
+
+@dataclass
+class CancelFriendRequestEnvelope(StorageRequiredEnvelope):
+    request_id: str
 
 
 @dataclass

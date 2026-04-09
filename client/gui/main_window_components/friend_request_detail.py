@@ -30,13 +30,13 @@ class MainWindowFriendRequestDetailWidget(QWidget):
 
         self.accept_button = QPushButton("Accept")
         self.accept_button.setObjectName("friendRequestAcceptButton")
-        self.reject_button = QPushButton("Reject")
-        self.reject_button.setObjectName("friendRequestRejectButton")
+        self.decline_button = QPushButton("Decline")
+        self.decline_button.setObjectName("friendRequestDeclineButton")
         self.block_button = QPushButton("Block")
         self.block_button.setObjectName("friendRequestBlockButton")
 
         action_layout.addWidget(self.accept_button)
-        action_layout.addWidget(self.reject_button)
+        action_layout.addWidget(self.decline_button)
         action_layout.addWidget(self.block_button)
         action_layout.addStretch(1)
         layout.addLayout(action_layout)
@@ -47,7 +47,7 @@ class MainWindowFriendRequestDetailWidget(QWidget):
     def bind_accept_clicked(self, handler: Callable[[], None]) -> None:
         pass
 
-    def bind_reject_clicked(self, handler: Callable[[], None]) -> None:
+    def bind_decline_clicked(self, handler: Callable[[], None]) -> None:
         pass
 
     def bind_block_clicked(self, handler: Callable[[], None]) -> None:

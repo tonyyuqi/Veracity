@@ -4,12 +4,14 @@ from typing import Callable
 
 from models.chat_message_status import ChatMessageStatus
 from models.envelope import (
+    AcceptFriendRequestEnvelope,
     BaseEnvelope,
     ChatMessageEnvelope,
+    FriendRequestEnvelope,
+    DeclineFriendRequestEnvelope,
     DestructTimerUpdateEnvelope,
     MessageRejectedEnvelope,
     ReadAckEnvelope,
-    StorageRequiredEnvelope,
 )
 from network.messaging_api import MessagingAPI, SendPacketResult
 from protocol.secure_messaging_protocol import SecureMessagingProtocol
@@ -39,7 +41,19 @@ class MessagingProtocol:
         self._incoming_destruct_timer_update_callbacks: list[Callable[[str, DestructTimerUpdateEnvelope], None]] = []
         self._incoming_read_ack_callbacks: list[Callable[[str, ReadAckEnvelope], None]] = []
         self._incoming_message_rejected_callbacks: list[Callable[[str, MessageRejectedEnvelope], None]] = []
+        self._incoming_friend_request_callbacks: list[Callable[[str, FriendRequestEnvelope], None]] = []
+        self._incoming_accept_friend_request_callbacks: list[Callable[[str, AcceptFriendRequestEnvelope], None]] = []
+        self._incoming_decline_friend_request_callbacks: list[Callable[[str, DeclineFriendRequestEnvelope], None]] = []
         self._message_status_callbacks: list[Callable[[str, ChatMessageStatus], None]] = []
+        self._incoming_envelope_dispatch: dict[type[BaseEnvelope], Callable[[str, BaseEnvelope], None]] = {
+            ChatMessageEnvelope: self._notify_incoming_message,
+            DestructTimerUpdateEnvelope: self._notify_incoming_destruct_timer_update,
+            ReadAckEnvelope: self._notify_incoming_read_ack,
+            MessageRejectedEnvelope: self._notify_incoming_message_rejected,
+            FriendRequestEnvelope: self._notify_incoming_friend_request,
+            AcceptFriendRequestEnvelope: self._notify_incoming_accept_friend_request,
+            DeclineFriendRequestEnvelope: self._notify_incoming_decline_friend_request,
+        }
         self._secure_messaging_protocol.subscribe_to_incoming_envelopes(self._on_incoming_envelope)
         self._api.subscribe_message_status_callback(self._on_network_message_status_changed)
 
@@ -54,22 +68,25 @@ class MessagingProtocol:
     # MARK: service layer interfaces
 
     def send_message(self, username: str, chat_message: ChatMessageEnvelope) -> SendPacketResult:
-        return self.send_envelope(username, chat_message)
+        return self._secure_messaging_protocol.send_envelope(username, chat_message)
 
     def send_destruct_timer_update(self, username: str, new_destruct_timer: DestructTimerUpdateEnvelope) -> bool:
-        return self._send_base_envelope(username, new_destruct_timer).submitted
-
-    def send_envelope(self, username: str, envelope: StorageRequiredEnvelope) -> SendPacketResult:
-        return self._send_base_envelope(username, envelope)
+        return self._secure_messaging_protocol.send_envelope(username, new_destruct_timer).submitted
 
     def send_read_ack(self, username: str, read_ack: ReadAckEnvelope) -> bool:
-        return self._send_base_envelope(username, read_ack).submitted
+        return self._secure_messaging_protocol.send_envelope(username, read_ack).submitted
 
     def send_message_rejected(self, username: str, rejection: MessageRejectedEnvelope) -> bool:
-        return self._send_base_envelope(username, rejection).submitted
+        return self._secure_messaging_protocol.send_envelope(username, rejection).submitted
 
-    def _send_base_envelope(self, username: str, envelope: BaseEnvelope) -> SendPacketResult:
-        return self._secure_messaging_protocol.send_envelope(username, envelope)
+    def send_friend_request(self, username: str, request: FriendRequestEnvelope) -> bool:
+        return self._secure_messaging_protocol.send_envelope(username, request).submitted
+
+    def send_accept_friend_request(self, username: str, acceptance: AcceptFriendRequestEnvelope) -> bool:
+        return self._secure_messaging_protocol.send_envelope(username, acceptance).submitted
+
+    def send_decline_friend_request(self, username: str, decline: DeclineFriendRequestEnvelope) -> bool:
+        return self._secure_messaging_protocol.send_envelope(username, decline).submitted
 
     def start_receiving_from_server(self) -> None:
         self._secure_messaging_protocol.start_receiving_from_server()
@@ -96,17 +113,24 @@ class MessagingProtocol:
         if callback not in self._incoming_message_rejected_callbacks:
             self._incoming_message_rejected_callbacks.append(callback)
 
+    def subscribe_to_incoming_friend_requests(self, callback: Callable[[str, FriendRequestEnvelope], None]) -> None:
+        if callback not in self._incoming_friend_request_callbacks:
+            self._incoming_friend_request_callbacks.append(callback)
+
+    def subscribe_to_incoming_accept_friend_requests(self, callback: Callable[[str, AcceptFriendRequestEnvelope], None]) -> None:
+        if callback not in self._incoming_accept_friend_request_callbacks:
+            self._incoming_accept_friend_request_callbacks.append(callback)
+
+    def subscribe_to_incoming_decline_friend_requests(self, callback: Callable[[str, DeclineFriendRequestEnvelope], None]) -> None:
+        if callback not in self._incoming_decline_friend_request_callbacks:
+            self._incoming_decline_friend_request_callbacks.append(callback)
+
     # MARK: network layer event handlers
 
     def _on_incoming_envelope(self, username: str, envelope: BaseEnvelope) -> None:
-        if isinstance(envelope, ChatMessageEnvelope):
-            self._notify_incoming_message(username, envelope)
-        elif isinstance(envelope, DestructTimerUpdateEnvelope):
-            self._notify_incoming_destruct_timer_update(username, envelope)
-        elif isinstance(envelope, ReadAckEnvelope):
-            self._notify_incoming_read_ack(username, envelope)
-        elif isinstance(envelope, MessageRejectedEnvelope):
-            self._notify_incoming_message_rejected(username, envelope)
+        handler = self._incoming_envelope_dispatch.get(type(envelope))
+        if handler is not None:
+            handler(username, envelope)
 
     def _on_network_message_status_changed(self, message_id: str, status: str | ChatMessageStatus) -> None:
         normalized_status = ChatMessageStatus(str(status))
@@ -128,3 +152,15 @@ class MessagingProtocol:
     def _notify_incoming_message_rejected(self, username: str, rejection: MessageRejectedEnvelope) -> None:
         for callback in list(self._incoming_message_rejected_callbacks):
             callback(username, rejection)
+
+    def _notify_incoming_friend_request(self, username: str, request: FriendRequestEnvelope) -> None:
+        for callback in list(self._incoming_friend_request_callbacks):
+            callback(username, request)
+
+    def _notify_incoming_accept_friend_request(self, username: str, acceptance: AcceptFriendRequestEnvelope) -> None:
+        for callback in list(self._incoming_accept_friend_request_callbacks):
+            callback(username, acceptance)
+
+    def _notify_incoming_decline_friend_request(self, username: str, decline: DeclineFriendRequestEnvelope) -> None:
+        for callback in list(self._incoming_decline_friend_request_callbacks):
+            callback(username, decline)

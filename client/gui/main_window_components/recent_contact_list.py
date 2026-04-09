@@ -84,7 +84,7 @@ class MainWindowRecentContactListWidget(QWidget):
 
         self.search_input = QLineEdit()
         self.search_input.setObjectName("conversationSearchInput")
-        self.search_input.setPlaceholderText("Search conversations")
+        self.search_input.setPlaceholderText("Search chats")
         self.search_input.setClearButtonEnabled(True)
 
         self.new_message_button = QPushButton("+")

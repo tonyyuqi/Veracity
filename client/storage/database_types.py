@@ -128,41 +128,87 @@ class PeerIdentityRow(DatabaseBase):
 
 class StorageRequiredEnvelopeTimelineRow(DatabaseBase):
     __tablename__ = "storage_required_envelope_timeline"
+    __table_args__ = (
+        Index(
+            "ix_storage_required_envelope_owner_peer_id",
+            "owner_username",
+            "peer_username",
+            "id",
+        ),
+        Index(
+            "ix_storage_required_envelope_owner_peer_type_sent_at",
+            "owner_username",
+            "peer_username",
+            "envelope_type",
+            "sent_at",
+        ),
+        Index(
+            "ix_storage_required_envelope_owner_type_msg_id",
+            "owner_username",
+            "envelope_type",
+            "msg_id",
+        ),
+        Index(
+            "ix_storage_required_envelope_owner_type_request_id",
+            "owner_username",
+            "envelope_type",
+            "request_id",
+        ),
+        Index(
+            "ix_storage_required_envelope_owner_type_expire_at",
+            "owner_username",
+            "envelope_type",
+            "expire_at",
+        ),
+        Index(
+            "ix_storage_required_envelope_owner_type_status_peer",
+            "owner_username",
+            "envelope_type",
+            "status",
+            "peer_username",
+        ),
+    )
+
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     owner_username: Mapped[str] = mapped_column(String, nullable=False, index=True)
-    envelope_type: Mapped[str] = mapped_column(String, nullable=False)
+    peer_username: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    envelope_type: Mapped[str] = mapped_column(String, nullable=False, index=True)
     sender: Mapped[str] = mapped_column(String, nullable=False)
     receiver: Mapped[str] = mapped_column(String, nullable=False)
-    sent_at: Mapped[datetime] = mapped_column(nullable=False)
-    envelope_payload_id: Mapped[int] = mapped_column(Integer, nullable=False)
-
-
-class ChatMessageEnvelopeRow(DatabaseBase):
-    __tablename__ = "chat_message_envelopes"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    msg_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
-    ttl: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sent_at: Mapped[datetime] = mapped_column(nullable=False, index=True)
+    msg_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
+    request_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
+    status: Mapped[str | None] = mapped_column(
+        String,
+        nullable=True,
+        default=ChatMessageStatus.SENT.value,
+        index=True,
+    )
     expire_at: Mapped[datetime | None] = mapped_column(nullable=True, index=True)
-    status: Mapped[str] = mapped_column(String, nullable=False, default=ChatMessageStatus.SENT.value, index=True)
-    sealed_message_text: Mapped[str] = mapped_column(Text, nullable=False)
-
-
-class DestructTimerUpdateEnvelopeRow(DatabaseBase):
-    __tablename__ = "destruct_timer_update_envelopes"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    sealed_new_timer: Mapped[str] = mapped_column(Text, nullable=False)
-
-
-class MessageRejectedEnvelopeRow(DatabaseBase):
-    __tablename__ = "message_rejected_envelopes"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    sealed_rejected_msg_id: Mapped[str] = mapped_column(Text, nullable=False)
+    sealed_payload: Mapped[str] = mapped_column(Text, nullable=False)
 
 
 class RecentContactRow(DatabaseBase):
     __tablename__ = "recent_contacts"
     owner_username: Mapped[str] = mapped_column(String, primary_key=True)
     sealed_contact_username: Mapped[str] = mapped_column(Text, primary_key=True)
+    updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
+
+
+class PendingPeerRelationshipRow(DatabaseBase):
+    __tablename__ = "pending_peer_relationships"
+    __table_args__ = (
+        Index(
+            "ix_pending_peer_relationships_owner_state",
+            "owner_username",
+            "pending_state",
+        ),
+    )
+
+    owner_username: Mapped[str] = mapped_column(String, primary_key=True)
+    peer_username: Mapped[str] = mapped_column(String, primary_key=True)
+    pending_state: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    active_request_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
     updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
 
 

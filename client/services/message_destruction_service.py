@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from storage.envelope_store import EnvelopeStore
+from storage.envelope_store import EnvelopeStore, ExpiredChatMessageEntry
 
 
 class MessageDestructionService:
@@ -24,10 +24,10 @@ class MessageDestructionService:
         self,
         now: datetime | None = None,
         contact_username: str | None = None,
-    ) -> set[str]:
+    ) -> list[ExpiredChatMessageEntry]:
         owner_username = self._normalize_owner_username()
         if owner_username is None:
-            return set()
+            return []
         cleanup_time = now or datetime.now()
         return self._envelope_store.delete_expired_chat_messages(owner_username, cleanup_time, contact_username)
 
