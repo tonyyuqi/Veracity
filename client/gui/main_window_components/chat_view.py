@@ -84,7 +84,19 @@ class MainWindowChatView(QWidget):
         self._self_destruct_timer_change_handler: Callable[[MessageDestructTimerOption], None] | None = None
         self._build_self_destruct_timer_menu()
 
+        self.peer_fingerprint_button = QToolButton()
+        self.peer_fingerprint_button.setObjectName("identityFingerprintButton")
+        self.peer_fingerprint_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self.peer_fingerprint_button.setToolTip("View peer fingerprint")
+        self.peer_fingerprint_button.setIcon(load_icon("fingerprint_qr.svg"))
+        self.peer_fingerprint_button.setIconSize(QSize(24, 24))
+        self.peer_fingerprint_button.setFixedSize(36, 36)
+        self.peer_fingerprint_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.peer_fingerprint_button.setEnabled(False)
+        self.peer_fingerprint_button.clicked.connect(self._handle_view_selected_peer_fingerprint_clicked)
+
         header_layout.addLayout(header_text_layout, 1)
+        header_layout.addWidget(self.peer_fingerprint_button, 0)
         header_layout.addWidget(self.timed_self_destruct_button, 0)
 
         self.timeline_scroll = QScrollArea()
@@ -124,6 +136,7 @@ class MainWindowChatView(QWidget):
         self._message_request_block_handler: Callable[[str], None] | None = None
         self._try_send_friend_request_handler: Callable[[], None] | None = None
         self._view_peer_fingerprint_handler: Callable[[str], None] | None = None
+        self._view_selected_peer_fingerprint_handler: Callable[[], None] | None = None
 
         root_layout.addWidget(header, 0)
         root_layout.addWidget(self.timeline_scroll, 1)
@@ -192,6 +205,12 @@ class MainWindowChatView(QWidget):
 
     def bind_view_peer_fingerprint_clicked(self, handler: Callable[[str], None]) -> None:
         self._view_peer_fingerprint_handler = handler
+
+    def bind_view_selected_peer_fingerprint_clicked(self, handler: Callable[[], None]) -> None:
+        self._view_selected_peer_fingerprint_handler = handler
+
+    def set_peer_fingerprint_button_enabled(self, enabled: bool) -> None:
+        self.peer_fingerprint_button.setEnabled(enabled)
 
     def set_header(self, title: str) -> None:
         self.header_title.setText(title)
@@ -540,3 +559,7 @@ class MainWindowChatView(QWidget):
         peer_username = link.removeprefix(prefix).strip()
         if peer_username:
             self._view_peer_fingerprint_handler(peer_username)
+
+    def _handle_view_selected_peer_fingerprint_clicked(self) -> None:
+        if self._view_selected_peer_fingerprint_handler is not None:
+            self._view_selected_peer_fingerprint_handler()

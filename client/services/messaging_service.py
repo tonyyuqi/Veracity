@@ -68,6 +68,13 @@ class OwnIdentityFingerprintView:
     fingerprint: str
 
 
+@dataclass(frozen=True, slots=True)
+class ContactIdentityFingerprintView:
+    username: str
+    device_id: str
+    fingerprint: str
+
+
 class MessagingService:
     def __init__(
         self,
@@ -151,11 +158,18 @@ class MessagingService:
             return True
         return self._peer_identity_service.is_current_peer_trusted(normalized_username)
 
-    def get_contact_identity_fingerprint(self, username: str) -> str | None:
+    def get_contact_identity_fingerprint_view(self, username: str) -> ContactIdentityFingerprintView | None:
         normalized_username = username.strip()
         if not normalized_username:
             return None
-        return self._peer_identity_service.current_peer_fingerprint(normalized_username)
+        peer_identity = self._peer_identity_service.current_peer_identity(normalized_username)
+        if peer_identity is None:
+            return None
+        return ContactIdentityFingerprintView(
+            username=peer_identity.peer_username,
+            device_id=peer_identity.peer_device_id,
+            fingerprint=peer_identity.fingerprint,
+        )
 
     def get_own_identity_fingerprint_view(self) -> OwnIdentityFingerprintView | None:
         if not self._logged_in_username:

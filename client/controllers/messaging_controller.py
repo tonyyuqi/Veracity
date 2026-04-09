@@ -3,10 +3,10 @@ from datetime import datetime
 from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot  # pyright: ignore[reportMissingImports]
 from PySide6.QtWidgets import QMessageBox  # pyright: ignore[reportMissingImports]
 
+from gui.fingerprint_dialog import FingerprintDialog
 from gui.main_window_components.chat_view import MainWindowChatView
 from gui.main_window import MainWindow
-from gui.peer_fingerprint_dialog import PeerFingerprintDialog
-from gui.self_fingerprint_dialog import SelfFingerprintDialog
+from gui.peer_new_fingerprint_confirmation_dialog import PeerNewFingerprintConfirmationDialog
 from gui.main_window_components.recent_contact_list import RecentContactContextMenuAction
 from models.chat_message_status import ChatMessageStatus
 from models.pending_peer_relationship_state import PendingPeerRelationshipState
@@ -166,6 +166,7 @@ class MessagingController(QObject):
         self.chat_view.bind_message_request_block_clicked(self._handle_message_request_block_clicked)
         self.chat_view.bind_try_send_friend_request_clicked(self._handle_try_send_friend_request_clicked)
         self.chat_view.bind_view_peer_fingerprint_clicked(self._handle_view_peer_fingerprint_requested)
+        self.chat_view.bind_view_selected_peer_fingerprint_clicked(self._handle_view_selected_peer_fingerprint_requested)
         self.main_window.set_chat_view(self.chat_view)
         self.main_window.bind_send_message(self.handle_send_message)
         self.main_window.bind_self_fingerprint_clicked(self._handle_view_own_fingerprint_requested)
@@ -327,6 +328,7 @@ class MessagingController(QObject):
             self._loaded_chat_has_more = False
             self._loaded_chat_next_before_timeline_id = None
             self.chat_view.set_header("")
+            self.chat_view.set_peer_fingerprint_button_enabled(False)
             self.chat_view.set_message_destruct_timer_option(MessageDestructTimerOption.OFF)
             self.chat_view.set_load_older_messages_visible(False)
             self.chat_view.clear_timeline()
@@ -336,6 +338,7 @@ class MessagingController(QObject):
 
         self.message_destruction_service.delete_expired_messages(contact_username=selected_username)
         self.chat_view.set_header(selected_username)
+        self.chat_view.set_peer_fingerprint_button_enabled(selected_username != self._logged_in_username)
         self.chat_view.set_message_destruct_timer_option(
             self.messaging_service.get_self_destruct_timer_option_for_contact(selected_username)
         )
@@ -809,8 +812,8 @@ class MessagingController(QObject):
         if not normalized_username:
             return
 
-        fingerprint = self.messaging_service.get_contact_identity_fingerprint(normalized_username)
-        if not fingerprint:
+        identity_view = self.messaging_service.get_contact_identity_fingerprint_view(normalized_username)
+        if identity_view is None:
             QMessageBox.warning(
                 self.main_window,
                 "Fingerprint unavailable",
@@ -818,9 +821,9 @@ class MessagingController(QObject):
             )
             return
 
-        dialog = PeerFingerprintDialog(normalized_username, fingerprint, self.main_window)
+        dialog = PeerNewFingerprintConfirmationDialog(normalized_username, identity_view.fingerprint, self.main_window)
         dialog.exec()
-        if dialog.decision() != PeerFingerprintDialog.TRUST_DECISION:
+        if dialog.decision() != PeerNewFingerprintConfirmationDialog.TRUST_DECISION:
             self._update_message_sending_state()
             return
 
@@ -831,6 +834,29 @@ class MessagingController(QObject):
             self._append_chat_envelope(trust_envelope)
             self._schedule_scroll_to_bottom_and_sync_visible_reads()
         self._update_message_sending_state()
+
+    def _handle_view_selected_peer_fingerprint_requested(self) -> None:
+        if self.main_window is None:
+            return
+        normalized_username = self._selected_contact_username.strip()
+        if not normalized_username or normalized_username == self._logged_in_username:
+            return
+        identity_view = self.messaging_service.get_contact_identity_fingerprint_view(normalized_username)
+        if identity_view is None:
+            QMessageBox.warning(
+                self.main_window,
+                "Fingerprint unavailable",
+                "The latest peer fingerprint is not available yet. "
+                "Please send a message first to check if the peer fingerprint has changed.",
+            )
+            return
+        dialog = FingerprintDialog.for_peer_identity(
+            identity_view.username,
+            identity_view.fingerprint,
+            peer_device_id=identity_view.device_id,
+            parent=self.main_window,
+        )
+        dialog.exec()
 
     def _handle_view_own_fingerprint_requested(self) -> None:
         if self.main_window is None:
@@ -843,10 +869,10 @@ class MessagingController(QObject):
                 "Your local identity fingerprint is not available yet.",
             )
             return
-        dialog = SelfFingerprintDialog(
+        dialog = FingerprintDialog.for_own_identity(
             identity_view.username,
             identity_view.device_id,
             identity_view.fingerprint,
-            self.main_window,
+            parent=self.main_window,
         )
         dialog.exec()

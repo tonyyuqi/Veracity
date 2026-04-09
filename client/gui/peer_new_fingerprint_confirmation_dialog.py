@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
 )
 
 
-class PeerFingerprintDialog(QDialog):
+class PeerNewFingerprintConfirmationDialog(QDialog):
     TRUST_DECISION = "trust"
     DISTRUST_DECISION = "distrust"
 
@@ -20,7 +20,7 @@ class PeerFingerprintDialog(QDialog):
         self._decision: str | None = None
         self.setWindowTitle(f"Verify {peer_username}")
         self.setModal(True)
-        self.setFixedSize(460, 280)
+        self.setFixedSize(460, 300)
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, False)
         self._setup_ui(peer_username, fingerprint)
 
