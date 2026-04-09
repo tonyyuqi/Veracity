@@ -457,6 +457,7 @@ class MessagingController(QObject):
             return
         if not self.main_window.confirm_block_contact(username):
             return
+        self.friend_request_service.cancel_message_request(username)
         self.blocking_service.block_username(username)
 
     def handle_send_message(self) -> None:
@@ -635,6 +636,7 @@ class MessagingController(QObject):
             return
         if not self.main_window.confirm_block_contact(normalized_username):
             return
+        self.friend_request_service.cancel_message_request(normalized_username)
         self.blocking_service.block_username(normalized_username)
         self._refresh_recent_contact_list()
         if normalized_username == self._selected_contact_username:

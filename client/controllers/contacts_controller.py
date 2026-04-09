@@ -99,6 +99,7 @@ class ContactsController:
         else:
             if not self.main_window.confirm_block_contact(normalized_username):
                 return
+            self.friend_request_service.cancel_message_request(normalized_username)
             self.blocking_service.block_username(normalized_username)
 
     def _handle_friend_request_accept_clicked(self, username: str) -> None:
@@ -131,6 +132,7 @@ class ContactsController:
             return
         if not self.main_window.confirm_block_contact(normalized_username):
             return
+        self.friend_request_service.cancel_message_request(normalized_username)
         self.blocking_service.block_username(normalized_username)
         self._show_contact_detail(normalized_username)
 
