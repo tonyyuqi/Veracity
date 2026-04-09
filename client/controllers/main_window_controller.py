@@ -42,16 +42,16 @@ class MainWindowController:
             logged_in_username=logged_in_username,
             messaging_protocol=shared_protocol,
             blocking_service=blocking_service,
+            contacts_service=contacts_service,
             envelope_store=shared_envelope_store,
-            contact_store=shared_contact_store,
             recent_contact_service=recent_contact_service,
         )
         friend_request_service = FriendRequestService(
             logged_in_username=logged_in_username,
             messaging_protocol=shared_protocol,
             blocking_service=blocking_service,
+            contacts_service=contacts_service,
             envelope_store=shared_envelope_store,
-            contact_store=shared_contact_store,
             pending_peer_relationship_store=shared_pending_peer_relationship_store,
             recent_contact_service=recent_contact_service,
         )

@@ -58,6 +58,7 @@ class MessagingController(QObject):
         self.messaging_service = messaging_service or MessagingService(
             logged_in_username=logged_in_username,
             blocking_service=self.blocking_service,
+            contacts_service=self.contacts_service,
             recent_contact_service=recent_contact_service,
         )
         self.friend_request_service = friend_request_service or FriendRequestService(
@@ -422,7 +423,19 @@ class MessagingController(QObject):
                 if not permission.allowed:
                     self.main_window.inform_pending_friend_request(permission.reason)
                     return
-            self.contacts_service.add_contact(username)
+                request_message = self.main_window.prompt_friend_request_message(username)
+                if request_message is None:
+                    return
+                self.open_chat_with_contact(username)
+                outgoing_envelope = self.friend_request_service.send_friend_request(username, request_message)
+                if outgoing_envelope is None:
+                    return
+                self._append_chat_envelope(outgoing_envelope)
+                self._update_message_sending_state()
+                self._sync_message_request_prompt_for_selected_chat()
+                if self.chat_view is not None:
+                    QTimer.singleShot(0, self.chat_view.scroll_to_bottom)
+                return
         if username == self._selected_contact_username:
             self._update_message_sending_state()
             self._sync_message_request_prompt_for_selected_chat()

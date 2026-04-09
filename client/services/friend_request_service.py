@@ -15,8 +15,8 @@ from models.envelope import (
 from models.pending_peer_relationship_state import PendingPeerRelationshipState
 from protocol.messaging_protocol import MessagingProtocol
 from services.blocking_service import BlockingService
+from services.contacts_service import ContactsService
 from services.recent_contact_service import RecentContactService
-from storage.contact_store import ContactStore
 from storage.envelope_store import EnvelopeStore
 from storage.pending_peer_relationship_store import PendingPeerRelationshipStore
 
@@ -39,8 +39,8 @@ class FriendRequestService:
         logged_in_username: str = "",
         messaging_protocol: MessagingProtocol | None = None,
         blocking_service: BlockingService | None = None,
+        contacts_service: ContactsService | None = None,
         envelope_store: EnvelopeStore | None = None,
-        contact_store: ContactStore | None = None,
         pending_peer_relationship_store: PendingPeerRelationshipStore | None = None,
         recent_contact_service: RecentContactService | None = None,
     ) -> None:
@@ -48,8 +48,12 @@ class FriendRequestService:
         self._messaging_protocol = messaging_protocol or MessagingProtocol(logged_in_username)
         self._blocking_service = blocking_service or BlockingService(logged_in_username=logged_in_username)
         self._envelope_store = envelope_store or EnvelopeStore()
-        self._contact_store = contact_store or ContactStore()
         self._pending_peer_relationship_store = pending_peer_relationship_store or PendingPeerRelationshipStore()
+        self._contacts_service = contacts_service or ContactsService(
+            logged_in_username=logged_in_username,
+            protocol=self._messaging_protocol,
+            pending_peer_relationship_store=self._pending_peer_relationship_store,
+        )
         self._recent_contact_service = recent_contact_service or RecentContactService(logged_in_username=logged_in_username)
         self._incoming_friend_request_callbacks: list[Callable[[str, FriendRequestEnvelope], None]] = []
         self._incoming_accept_friend_request_callbacks: list[Callable[[str, AcceptFriendRequestEnvelope], None]] = []
@@ -129,7 +133,7 @@ class FriendRequestService:
             sent_at=datetime.now(),
             request_id=request_id,
         )
-        self._contact_store.upsert_contact(self._logged_in_username, normalized_username)
+        self._contacts_service.add_contact(normalized_username)
         self._pending_peer_relationship_store.clear_pending_relationship(
             self._logged_in_username,
             normalized_username,
@@ -165,7 +169,7 @@ class FriendRequestService:
         if not cleared:
             return False
         if was_contact:
-            self._contact_store.remove_contact(self._logged_in_username, normalized_username)
+            self._contacts_service.remove_contact(normalized_username)
         if decline is not None:
             self._envelope_store.save_envelope(self._logged_in_username, decline)
         self._notify_pending_peer_relationship_state_updated(normalized_username, None)
@@ -296,7 +300,7 @@ class FriendRequestService:
             self._logged_in_username,
             normalized_username,
         )
-        self._contact_store.upsert_contact(self._logged_in_username, normalized_username)
+        self._contacts_service.add_contact(normalized_username)
         self._notify_pending_peer_relationship_state_updated(normalized_username, None)
         self._notify_incoming_accept_friend_request(normalized_username, acceptance)
 
@@ -315,7 +319,7 @@ class FriendRequestService:
             self._logged_in_username,
             normalized_username,
         )
-        self._contact_store.remove_contact(self._logged_in_username, normalized_username)
+        self._contacts_service.remove_contact(normalized_username)
         self._notify_pending_peer_relationship_state_updated(normalized_username, None)
         self._notify_incoming_decline_friend_request(normalized_username, decline)
 
@@ -361,7 +365,7 @@ class FriendRequestService:
         return normalized_username or None
 
     def _is_contact(self, username: str) -> bool:
-        return self._contact_store.is_contact(self._logged_in_username, username)
+        return self._contacts_service.is_contact(username)
 
     def _should_store_incoming_friend_request(self, username: str) -> bool:
         if username == self._logged_in_username:

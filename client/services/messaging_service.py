@@ -42,8 +42,8 @@ from models.envelope import (
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from protocol.messaging_protocol import MessagingProtocol
 from services.blocking_service import BlockingService
+from services.contacts_service import ContactsService
 from services.recent_contact_service import RecentContactService
-from storage.contact_store import ContactStore
 from storage.envelope_store import EnvelopeStore, StorageRequiredEnvelopeEntryPage
 
 
@@ -66,15 +66,18 @@ class MessagingService:
         logged_in_username: str = "",
         messaging_protocol: MessagingProtocol | None = None,
         blocking_service: BlockingService | None = None,
+        contacts_service: ContactsService | None = None,
         envelope_store: EnvelopeStore | None = None,
-        contact_store: ContactStore | None = None,
         recent_contact_service: RecentContactService | None = None,
     ) -> None:
         self._logged_in_username = logged_in_username
         self._messaging_protocol = messaging_protocol or MessagingProtocol(logged_in_username)
         self._blocking_service = blocking_service or BlockingService(logged_in_username=logged_in_username)
         self._envelope_store = envelope_store or EnvelopeStore()
-        self._contact_store = contact_store or ContactStore()
+        self._contacts_service = contacts_service or ContactsService(
+            logged_in_username=logged_in_username,
+            protocol=self._messaging_protocol,
+        )
         self._recent_contact_service = recent_contact_service or RecentContactService(logged_in_username=logged_in_username)
         self._incoming_message_callbacks: list[Callable[[str, ChatMessageEnvelope], None]] = []
         self._incoming_message_rejection_callbacks: list[Callable[[str, MessageRejectedEnvelope], None]] = []
@@ -343,7 +346,7 @@ class MessagingService:
         return normalized_username or None
 
     def _is_contact(self, username: str) -> bool:
-        return self._contact_store.is_contact(self._logged_in_username, username)
+        return self._contacts_service.is_contact(username)
 
     def _can_accept_incoming_message(self, username: str) -> bool:
         if username == self._logged_in_username:

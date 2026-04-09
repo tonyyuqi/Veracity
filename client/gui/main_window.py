@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (  # pyright: ignore[reportMissingImports]
     QWidget,
 )
 
+from gui.friend_request_message_composer import FriendRequestMessageComposer
 from gui.main_window_components.recent_contact_list import MainWindowRecentContactListWidget
 from gui.main_window_components.recent_contact_list import RecentContactContextMenuAction
 from gui.main_window_components.contact_related_list import (
@@ -219,6 +220,12 @@ class MainWindow(QWidget):
         if dialog.exec() != NewMessageContactPromptDialog.DialogCode.Accepted:
             return None
         return dialog.get_contact_username()
+
+    def prompt_friend_request_message(self, username: str) -> str | None:
+        dialog = FriendRequestMessageComposer(username, self)
+        if dialog.exec() != FriendRequestMessageComposer.DialogCode.Accepted:
+            return None
+        return dialog.get_message_text()
 
     def confirm_logout(self) -> bool:
         confirm = QMessageBox.question(
