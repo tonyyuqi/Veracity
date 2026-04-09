@@ -8,6 +8,8 @@ if str(CLIENT_ROOT) not in sys.path:
     sys.path.insert(0, str(CLIENT_ROOT))
 
 from controllers.messaging_controller import MessagingController
+from services.friend_request_service import FriendRequestInitiationPermission
+from services.messaging_service import DirectMessagePermission
 from services.user_lookup_service import UserLookupResult
 
 
@@ -62,6 +64,30 @@ class MessagingControllerNewMessageTests(unittest.TestCase):
         controller.open_chat_with_contact.assert_not_called()
         main_window.inform_user_not_found.assert_not_called()
         main_window.inform_user_lookup_failed.assert_called_once_with("Cannot connect to server.")
+
+    def test_update_message_sending_state_enables_friend_request_but_disables_timer_for_non_contact(self) -> None:
+        controller, main_window, _user_lookup_service = _make_controller()
+        controller.chat_view = MagicMock()
+        controller._selected_contact_username = "bob"
+        controller.messaging_service.get_direct_message_permission.return_value = DirectMessagePermission(
+            False,
+            "Add this user as a friend before using direct messaging features.",
+            requires_contact=True,
+        )
+        controller.friend_request_service.get_friend_request_initiation_permission.return_value = (
+            FriendRequestInitiationPermission(True)
+        )
+
+        controller._update_message_sending_state()
+
+        main_window.set_message_sending_enabled.assert_called_once_with(
+            True,
+            "You have not added this user as a friend. This message will be a friend request.",
+        )
+        controller.chat_view.set_self_destruct_timer_enabled.assert_called_once_with(
+            False,
+            "Add this user as a friend before using direct messaging features.",
+        )
 
 
 def _make_controller() -> tuple[MessagingController, MagicMock, MagicMock]:

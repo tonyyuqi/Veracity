@@ -332,7 +332,7 @@ class MessagingController(QObject):
             self.chat_view.set_message_destruct_timer_option(MessageDestructTimerOption.OFF)
             self.chat_view.set_load_older_messages_visible(False)
             self.chat_view.clear_timeline()
-            self.main_window.set_message_sending_enabled(False, "Select a contact to send a message.")
+            self._update_message_sending_state()
             self._schedule_next_message_expiration()
             return
 
@@ -580,32 +580,38 @@ class MessagingController(QObject):
         selected_username = self._selected_contact_username.strip()
         if not selected_username:
             self.main_window.set_message_sending_enabled(False, "Select a chat to send a message.")
+            self._set_self_destruct_timer_enabled(False, "Select a chat to change the self-destruct timer.")
             return
 
-        if self.blocking_service.is_blocked(selected_username):
-            self.main_window.set_message_sending_enabled(False, "You cannot send messages to blocked contacts.")
+        direct_message_permission = self.messaging_service.get_direct_message_permission(selected_username)
+        if direct_message_permission.allowed:
+            self.main_window.set_message_sending_enabled(True, "Send a message.")
+            self._set_self_destruct_timer_enabled(True)
             return
 
-        if not self.messaging_service.is_contact_identity_trusted(selected_username):
+        self._set_self_destruct_timer_enabled(
+            False,
+            direct_message_permission.reason or "Self-destruct timer is unavailable.",
+        )
+        if not direct_message_permission.requires_contact:
             self.main_window.set_message_sending_enabled(
                 False,
-                "Peer identity changed. Review the new fingerprint before sending more messages.",
+                direct_message_permission.reason or "Message sending is unavailable.",
             )
             return
 
-        if selected_username == self._logged_in_username or self.contacts_service.is_contact(selected_username):
-            self.main_window.set_message_sending_enabled(True, "Send a message.")
+        permission = self.friend_request_service.get_friend_request_initiation_permission(selected_username)
+        if not permission.allowed:
+            self.main_window.set_message_sending_enabled(False, permission.reason)
             return
+        self.main_window.set_message_sending_enabled(
+            True,
+            "You have not added this user as a friend. This message will be a friend request.",
+        )
 
-        if not self.contacts_service.is_contact(selected_username):  # redundant for better readability
-            permission = self.friend_request_service.get_friend_request_initiation_permission(selected_username)
-            if not permission.allowed:
-                self.main_window.set_message_sending_enabled(False, permission.reason)
-                return
-            self.main_window.set_message_sending_enabled(
-                True,
-                "You have not added this user as a friend. This message will be a friend request.",
-            )
+    def _set_self_destruct_timer_enabled(self, enabled: bool, reason: str | None = None) -> None:
+        if self.chat_view is not None:
+            self.chat_view.set_self_destruct_timer_enabled(enabled, reason)
 
     def _handle_message_request_accept_clicked(self, username: str) -> None:
         normalized_username = username.strip()

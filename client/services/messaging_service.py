@@ -75,6 +75,13 @@ class ContactIdentityFingerprintView:
     fingerprint: str
 
 
+@dataclass(frozen=True, slots=True)
+class DirectMessagePermission:
+    allowed: bool
+    reason: str | None = None
+    requires_contact: bool = False
+
+
 class MessagingService:
     def __init__(
         self,
@@ -187,6 +194,28 @@ class MessagingService:
             ),
         )
 
+    def get_direct_message_permission(self, username: str) -> DirectMessagePermission:
+        normalized_username = username.strip()
+        if not normalized_username:
+            return DirectMessagePermission(False)
+        if self._blocking_service.is_blocked(normalized_username):
+            return DirectMessagePermission(
+                False,
+                "You cannot send messages to blocked contacts.",
+            )
+        if not self.is_contact_identity_trusted(normalized_username):
+            return DirectMessagePermission(
+                False,
+                "Peer identity changed. Review the new fingerprint before sending more messages.",
+            )
+        if normalized_username != self._logged_in_username and not self._is_contact(normalized_username):
+            return DirectMessagePermission(
+                False,
+                "Add this user as a friend before using direct messaging features.",
+                requires_contact=True,
+            )
+        return DirectMessagePermission(True)
+
     def trust_contact_identity(self, username: str) -> tuple[bool, str, TrustPeerIdentityEnvelope | None]:
         normalized_username = username.strip()
         if not normalized_username:
@@ -230,11 +259,9 @@ class MessagingService:
         if not contact_username or not self.can_send_message(message_text):
             return None
         normalized_username = contact_username.strip()
-        if not normalized_username or self._blocking_service.is_blocked(normalized_username):
+        if not normalized_username:
             return None
-        if not self.is_contact_identity_trusted(normalized_username):
-            return None
-        if normalized_username != self._logged_in_username and not self._is_contact(normalized_username):
+        if not self.get_direct_message_permission(normalized_username).allowed:
             return None
 
         message = self._build_outgoing_chat_message(normalized_username, message_text)
@@ -253,6 +280,8 @@ class MessagingService:
             return None
         normalized_username = contact_username.strip()
         if not normalized_username:
+            return None
+        if not self.get_direct_message_permission(normalized_username).allowed:
             return None
 
         current_option = self.get_self_destruct_timer_option_for_contact(normalized_username)
@@ -377,6 +406,8 @@ class MessagingService:
     ) -> None:
         normalized_username = self._normalize_username(username)
         if normalized_username is None:
+            return
+        if not self.get_direct_message_permission(normalized_username).allowed:
             return
         self._persist_incoming_envelope(timer_update)
         self._notify_destruct_timer_updated(normalized_username, timer_update)

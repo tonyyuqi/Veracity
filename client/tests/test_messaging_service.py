@@ -1,6 +1,7 @@
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -9,6 +10,7 @@ if str(CLIENT_ROOT) not in sys.path:
     sys.path.insert(0, str(CLIENT_ROOT))
 
 from models.chat_message_status import ChatMessageStatus
+from models.envelope import DestructTimerUpdateEnvelope
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from network.messaging_api import (
     PeerIdentitySnapshot,
@@ -146,6 +148,136 @@ class MessagingServiceTests(unittest.TestCase):
             messaging_protocol.rebuild_session.assert_called_once_with("bob")
             envelope_service.save_envelope.assert_called_once()
             self.assertTrue(service.is_contact_identity_trusted("bob"))
+
+    def test_set_self_destruct_timer_requires_contact(self) -> None:
+        messaging_protocol = MagicMock()
+        envelope_service = MagicMock()
+        envelope_service.get_latest_destruct_timer_option.return_value = MessageDestructTimerOption.OFF
+        contacts_service = MagicMock()
+        contacts_service.is_contact.return_value = False
+        blocking_service = MagicMock()
+        blocking_service.is_blocked.return_value = False
+        recent_contacts = MagicMock()
+
+        service = MessagingService(
+            logged_in_username="alice",
+            messaging_protocol=messaging_protocol,
+            blocking_service=blocking_service,
+            contacts_service=contacts_service,
+            envelope_service=envelope_service,
+            recent_contact_service=recent_contacts,
+        )
+
+        timer_update = service.set_self_destruct_timer_option_for_contact(
+            "bob",
+            MessageDestructTimerOption.ONE_MINUTE,
+        )
+
+        self.assertIsNone(timer_update)
+        envelope_service.save_envelope.assert_not_called()
+        messaging_protocol.send_destruct_timer_update.assert_not_called()
+
+    def test_set_self_destruct_timer_requires_trusted_identity(self) -> None:
+        messaging_protocol = MagicMock()
+        envelope_service = MagicMock()
+        envelope_service.get_latest_destruct_timer_option.return_value = MessageDestructTimerOption.OFF
+        contacts_service = MagicMock()
+        contacts_service.is_contact.return_value = True
+        blocking_service = MagicMock()
+        blocking_service.is_blocked.return_value = False
+        recent_contacts = MagicMock()
+        peer_identity_service = MagicMock()
+        peer_identity_service.is_current_peer_trusted.return_value = False
+
+        service = MessagingService(
+            logged_in_username="alice",
+            messaging_protocol=messaging_protocol,
+            blocking_service=blocking_service,
+            contacts_service=contacts_service,
+            envelope_service=envelope_service,
+            recent_contact_service=recent_contacts,
+            peer_identity_service=peer_identity_service,
+        )
+
+        timer_update = service.set_self_destruct_timer_option_for_contact(
+            "bob",
+            MessageDestructTimerOption.ONE_MINUTE,
+        )
+
+        self.assertIsNone(timer_update)
+        envelope_service.save_envelope.assert_not_called()
+        messaging_protocol.send_destruct_timer_update.assert_not_called()
+
+    def test_incoming_destruct_timer_update_ignores_non_contact(self) -> None:
+        messaging_protocol = MagicMock()
+        envelope_service = MagicMock()
+        contacts_service = MagicMock()
+        contacts_service.is_contact.return_value = False
+        blocking_service = MagicMock()
+        blocking_service.is_blocked.return_value = False
+        recent_contacts = MagicMock()
+
+        service = MessagingService(
+            logged_in_username="alice",
+            messaging_protocol=messaging_protocol,
+            blocking_service=blocking_service,
+            contacts_service=contacts_service,
+            envelope_service=envelope_service,
+            recent_contact_service=recent_contacts,
+        )
+
+        observed_updates: list[tuple[str, DestructTimerUpdateEnvelope]] = []
+        service.subscribe_to_message_destruct_timer_updates(
+            lambda username, update: observed_updates.append((username, update))
+        )
+        timer_update = DestructTimerUpdateEnvelope(
+            sender="bob",
+            receiver="alice",
+            sent_at=datetime.now(),
+            new_timer=MessageDestructTimerOption.ONE_MINUTE,
+        )
+
+        service._handle_incoming_destruct_timer_update("bob", timer_update)
+
+        envelope_service.save_envelope.assert_not_called()
+        self.assertEqual(observed_updates, [])
+
+    def test_incoming_destruct_timer_update_ignores_untrusted_identity(self) -> None:
+        messaging_protocol = MagicMock()
+        envelope_service = MagicMock()
+        contacts_service = MagicMock()
+        contacts_service.is_contact.return_value = True
+        blocking_service = MagicMock()
+        blocking_service.is_blocked.return_value = False
+        recent_contacts = MagicMock()
+        peer_identity_service = MagicMock()
+        peer_identity_service.is_current_peer_trusted.return_value = False
+
+        service = MessagingService(
+            logged_in_username="alice",
+            messaging_protocol=messaging_protocol,
+            blocking_service=blocking_service,
+            contacts_service=contacts_service,
+            envelope_service=envelope_service,
+            recent_contact_service=recent_contacts,
+            peer_identity_service=peer_identity_service,
+        )
+
+        observed_updates: list[tuple[str, DestructTimerUpdateEnvelope]] = []
+        service.subscribe_to_message_destruct_timer_updates(
+            lambda username, update: observed_updates.append((username, update))
+        )
+        timer_update = DestructTimerUpdateEnvelope(
+            sender="bob",
+            receiver="alice",
+            sent_at=datetime.now(),
+            new_timer=MessageDestructTimerOption.ONE_MINUTE,
+        )
+
+        service._handle_incoming_destruct_timer_update("bob", timer_update)
+
+        envelope_service.save_envelope.assert_not_called()
+        self.assertEqual(observed_updates, [])
 
 if __name__ == "__main__":
     unittest.main()
