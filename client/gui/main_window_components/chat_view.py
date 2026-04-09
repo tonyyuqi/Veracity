@@ -81,10 +81,6 @@ class MainWindowChatView(QWidget):
         self._self_destruct_timer_change_handler: Callable[[MessageDestructTimerOption], None] | None = None
         self._build_self_destruct_timer_menu()
 
-        self.last_seen_at_label = QLabel("Last Seen: (...)")
-        self.last_seen_at_label.setObjectName("chatLastSeenAtLabel")
-        header_text_layout.addWidget(self.last_seen_at_label)
-
         header_layout.addLayout(header_text_layout, 1)
         header_layout.addWidget(self.timed_self_destruct_button, 0)
 
@@ -188,9 +184,6 @@ class MainWindowChatView(QWidget):
 
     def set_header(self, title: str) -> None:
         self.header_title.setText(title)
-
-    def set_last_seen_at_label(self, last_seen_at_text: str) -> None:
-        self.last_seen_at_label.setText(last_seen_at_text)
 
     def set_load_older_messages_visible(self, visible: bool) -> None:
         self.load_older_button.setVisible(visible)

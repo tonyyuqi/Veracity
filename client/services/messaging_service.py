@@ -95,10 +95,6 @@ class MessagingService:
     def can_send_message(self, message_text: str) -> bool:
         return bool(message_text) and not message_text.isspace()
 
-    def get_contact_last_seen_at(self, username: str) -> datetime:
-        # TODO: fetch selected contact last-seen datetime from local database OR server [further discussion required]
-        return datetime.now()
-
     def get_contact_chat_page(
         self,
         username: str,

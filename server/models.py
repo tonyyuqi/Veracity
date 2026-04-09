@@ -51,7 +51,6 @@ class Device(Base):
     id: Mapped[str] = mapped_column(primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
-    last_seen_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
 
     # Ed25519/X25519 public keys are stored as padded standard Base64 strings (44 chars).
     # ik_pub_sig: Ed25519 signing identity public key.

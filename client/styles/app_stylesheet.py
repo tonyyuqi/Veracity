@@ -348,12 +348,6 @@ QLabel#chatHeaderTitle {
     background-color: transparent;
 }
 
-QLabel#chatLastSeenAtLabel {
-    font-size: 12px;
-    color: #888888;
-    background-color: transparent;
-}
-
 QToolButton#timedSelfDestructButton {
     min-width: 32px;
     max-width: 32px;

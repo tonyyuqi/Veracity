@@ -27,7 +27,6 @@ from services.messaging_service import MessagingService
 from services.recent_contact_service import RecentContactService
 from services.user_lookup_service import UserLookupService
 from models.message_destruct_timer_option import MessageDestructTimerOption
-from utils.datetime_utils import DatetimeUtils
 
 
 class MessagingController(QObject):
@@ -306,7 +305,6 @@ class MessagingController(QObject):
             self._loaded_chat_has_more = False
             self._loaded_chat_next_before_timeline_id = None
             self.chat_view.set_header("")
-            self.chat_view.set_last_seen_at_label("")
             self.chat_view.set_message_destruct_timer_option(MessageDestructTimerOption.OFF)
             self.chat_view.set_load_older_messages_visible(False)
             self.chat_view.clear_timeline()
@@ -315,10 +313,7 @@ class MessagingController(QObject):
             return
 
         self.message_destruction_service.delete_expired_messages(contact_username=selected_username)
-        last_seen_at = self.messaging_service.get_contact_last_seen_at(selected_username)
-        last_seen_text = DatetimeUtils.format_timestamp_text_for_chats(last_seen_at)
         self.chat_view.set_header(selected_username)
-        self.chat_view.set_last_seen_at_label(f"Last Seen: {last_seen_text}")
         self.chat_view.set_message_destruct_timer_option(
             self.messaging_service.get_self_destruct_timer_option_for_contact(selected_username)
         )
