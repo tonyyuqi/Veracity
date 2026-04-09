@@ -108,10 +108,6 @@ class DestructTimerUpdateEnvelope(StorageRequiredEnvelope):
 class MessageRejectedEnvelope(StorageRequiredEnvelope):
     rejected_msg_id: str
 
-    @property
-    def display_text(self) -> str:
-        return "You are not in the recipient's contacts and cannot send messages."
-
 
 @dataclass
 class FriendRequestEnvelope(StorageRequiredEnvelope):

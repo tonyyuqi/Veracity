@@ -1,3 +1,4 @@
+import html
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -119,6 +120,7 @@ class MainWindowChatView(QWidget):
         self._message_request_cancel_handler: Callable[[str], None] | None = None
         self._message_request_decline_handler: Callable[[str], None] | None = None
         self._message_request_block_handler: Callable[[str], None] | None = None
+        self._try_send_friend_request_handler: Callable[[], None] | None = None
 
         root_layout.addWidget(header, 0)
         root_layout.addWidget(self.timeline_scroll, 1)
@@ -182,6 +184,9 @@ class MainWindowChatView(QWidget):
     def bind_message_request_block_clicked(self, handler: Callable[[str], None]) -> None:
         self._message_request_block_handler = handler
 
+    def bind_try_send_friend_request_clicked(self, handler: Callable[[], None]) -> None:
+        self._try_send_friend_request_handler = handler
+
     def set_header(self, title: str) -> None:
         self.header_title.setText(title)
 
@@ -211,7 +216,17 @@ class MainWindowChatView(QWidget):
         self._add_center_mark(display_text, "chatDefaultMark", 6)
 
     def add_message_rejected_mark(self, rejection: MessageRejectedEnvelope) -> None:
-        self._add_center_mark(rejection.display_text, "chatRejectedMark", 6)
+        mark_label = QLabel(
+            "You are not in the recipient's contacts and cannot send messages.<br>"
+            f"You can try <a href=\"try-send-friend-request\">{html.escape('sending a friend request')}</a>."
+        )
+        mark_label.setObjectName("chatRejectedMark")
+        mark_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        mark_label.setTextFormat(Qt.TextFormat.RichText)
+        mark_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        mark_label.setOpenExternalLinks(False)
+        mark_label.linkActivated.connect(lambda _link: self._handle_try_send_friend_request_clicked())
+        self._add_center_mark_widget(mark_label, 6)
 
     def add_friend_request(self, request: FriendRequestEnvelope, *, is_outgoing: bool) -> None:
         bubble = QLabel(str(request.intro_message or ""))
@@ -412,7 +427,10 @@ class MainWindowChatView(QWidget):
     def _add_center_mark(self, text: str, object_name: str, vertical_margin: int) -> None:
         mark_label = QLabel(text)
         mark_label.setObjectName(object_name)
+        mark_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._add_center_mark_widget(mark_label, vertical_margin)
 
+    def _add_center_mark_widget(self, mark_label: QLabel, vertical_margin: int) -> None:
         row = QWidget()
         row.setObjectName("chatRow")
         row_layout = QHBoxLayout()
@@ -451,3 +469,7 @@ class MainWindowChatView(QWidget):
     def _handle_load_older_messages_clicked(self) -> None:
         if self._load_older_messages_handler is not None:
             self._load_older_messages_handler()
+
+    def _handle_try_send_friend_request_clicked(self) -> None:
+        if self._try_send_friend_request_handler is not None:
+            self._try_send_friend_request_handler()

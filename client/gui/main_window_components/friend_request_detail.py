@@ -90,7 +90,7 @@ class MainWindowFriendRequestReceiverDetailWidget(MainWindowFriendRequestDetailB
         self._accept_button.setObjectName("friendRequestAcceptButton")
         self._accept_button.clicked.connect(self._handle_accept_clicked)
 
-        self._decline_button = QPushButton("Decline")
+        self._decline_button = QPushButton("Decline and Delete Contact")
         self._decline_button.setObjectName("friendRequestDeclineButton")
         self._decline_button.clicked.connect(self._handle_decline_clicked)
 

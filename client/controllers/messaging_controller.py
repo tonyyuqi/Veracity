@@ -154,6 +154,7 @@ class MessagingController(QObject):
         self.chat_view.bind_message_request_cancel_clicked(self._handle_message_request_cancel_clicked)
         self.chat_view.bind_message_request_decline_clicked(self._handle_message_request_decline_clicked)
         self.chat_view.bind_message_request_block_clicked(self._handle_message_request_block_clicked)
+        self.chat_view.bind_try_send_friend_request_clicked(self._handle_try_send_friend_request_clicked)
         self.main_window.set_chat_view(self.chat_view)
         self.main_window.bind_send_message(self.handle_send_message)
         self._delete_expired_messages_and_update_ui()
@@ -278,7 +279,7 @@ class MessagingController(QObject):
         if self.chat_view is None or username != self._selected_contact_username:
             return
         self.chat_view.update_message_status(rejection.rejected_msg_id, ChatMessageStatus.REJECTED)
-        self.chat_view.add_message_rejected_mark(rejection)
+        self._append_chat_envelope(rejection)
         QTimer.singleShot(0, self.chat_view.scroll_to_bottom)
 
     @Slot(str, object)
@@ -429,24 +430,8 @@ class MessagingController(QObject):
                 return
             self.contacts_service.remove_contact(username)
         else:
-            if self.main_window is not None:
-                permission = self.friend_request_service.get_friend_request_initiation_permission(username)
-                if not permission.allowed:
-                    self.main_window.inform_pending_friend_request(permission.reason)
-                    return
-                request_message = self.main_window.prompt_friend_request_message(username)
-                if request_message is None:
-                    return
-                self.open_chat_with_contact(username)
-                outgoing_envelope = self.friend_request_service.send_friend_request(username, request_message)
-                if outgoing_envelope is None:
-                    return
-                self._append_chat_envelope(outgoing_envelope)
-                self._update_message_sending_state()
-                self._sync_message_request_prompt_for_selected_chat()
-                if self.chat_view is not None:
-                    QTimer.singleShot(0, self.chat_view.scroll_to_bottom)
-                return
+            self._prompt_and_send_friend_request(username)
+            return
         if username == self._selected_contact_username:
             self._update_message_sending_state()
             self._sync_message_request_prompt_for_selected_chat()
@@ -643,6 +628,11 @@ class MessagingController(QObject):
             self._sync_message_request_prompt_for_selected_chat()
             self._update_message_sending_state()
 
+    def _handle_try_send_friend_request_clicked(self) -> None:
+        if not self._selected_contact_username:
+            return
+        self._prompt_and_send_friend_request(self._selected_contact_username)
+
     def _handle_blocking_state_updated(self, username: str, _is_blocked: bool) -> None:
         self._refresh_recent_contact_list()
         if username == self._selected_contact_username:
@@ -752,3 +742,30 @@ class MessagingController(QObject):
         renderer = renderers.get(type(item))
         if renderer is not None:
             renderer(item)
+
+    def _prompt_and_send_friend_request(self, username: str) -> bool:
+        if self.main_window is None:
+            return False
+        normalized_username = username.strip()
+        if not normalized_username:
+            return False
+        permission = self.friend_request_service.get_friend_request_initiation_permission(normalized_username)
+        if not permission.allowed:
+            self.main_window.inform_pending_friend_request(permission.reason)
+            return False
+        request_message = self.main_window.prompt_friend_request_message(normalized_username)
+        if request_message is None:
+            return False
+        outgoing_envelope = self.friend_request_service.send_friend_request(normalized_username, request_message)
+        if outgoing_envelope is None:
+            return False
+
+        if normalized_username == self._selected_contact_username and self.chat_view is not None:
+            self._append_chat_envelope(outgoing_envelope)
+            self._update_message_sending_state()
+            self._sync_message_request_prompt_for_selected_chat()
+            QTimer.singleShot(0, self.chat_view.scroll_to_bottom)
+            return True
+
+        self.open_chat_with_contact(normalized_username)
+        return True
