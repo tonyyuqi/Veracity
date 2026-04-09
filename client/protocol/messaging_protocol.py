@@ -60,9 +60,6 @@ class MessagingProtocol:
         }
         self._secure_messaging_protocol.subscribe_to_incoming_envelopes(self._on_incoming_envelope)
 
-    def get_friend_requests(self) -> list[str]:
-        return self._api.request_friend_requests_from_server()
-
     # MARK: service layer interfaces
 
     def send_message(self, username: str, chat_message: ChatMessageEnvelope) -> SendPacketResult:

@@ -49,11 +49,7 @@ class FriendRequestService:
         self._blocking_service = blocking_service or BlockingService(logged_in_username=logged_in_username)
         self._envelope_service = envelope_service or EnvelopeService()
         self._pending_peer_relationship_store = pending_peer_relationship_store or PendingPeerRelationshipStore()
-        self._contacts_service = contacts_service or ContactsService(
-            logged_in_username=logged_in_username,
-            protocol=self._messaging_protocol,
-            pending_peer_relationship_store=self._pending_peer_relationship_store,
-        )
+        self._contacts_service = contacts_service or ContactsService(logged_in_username=logged_in_username)
         self._recent_contact_service = recent_contact_service or RecentContactService(logged_in_username=logged_in_username)
         self._incoming_friend_request_callbacks: list[Callable[[str, FriendRequestEnvelope], None]] = []
         self._incoming_accept_friend_request_callbacks: list[Callable[[str, AcceptFriendRequestEnvelope], None]] = []
@@ -64,6 +60,9 @@ class FriendRequestService:
         self._messaging_protocol.subscribe_to_incoming_accept_friend_requests(self._handle_incoming_accept_friend_request)
         self._messaging_protocol.subscribe_to_incoming_decline_friend_requests(self._handle_incoming_decline_friend_request)
         self._messaging_protocol.subscribe_to_incoming_cancel_friend_requests(self._handle_incoming_cancel_friend_request)
+
+    def get_pending_friend_requests_usernames(self) -> list[str]:
+        return self._pending_peer_relationship_store.list_pending_usernames(self._logged_in_username)
 
     def should_show_message_request_prompt(self, contact_username: str) -> bool:
         return self.get_pending_message_request_state(contact_username) is not None

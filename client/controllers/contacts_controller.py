@@ -10,6 +10,7 @@ from gui.main_window_components.contact_detail import MainWindowContactDetailWid
 from gui.main_window_components.friend_request_detail import MainWindowFriendRequestDetailWidget
 from services.blocking_service import BlockingService
 from services.contacts_service import ContactsService
+from services.friend_request_service import FriendRequestService, PendingPeerRelationshipStateUpdate
 
 
 class ContactsController:
@@ -17,10 +18,15 @@ class ContactsController:
         self,
         logged_in_username: str = "",
         contacts_service: ContactsService | None = None,
+        friend_request_service: FriendRequestService | None = None,
         blocking_service: BlockingService | None = None,
         open_chat_for_contact_handler: Callable[[str], None] | None = None,
     ) -> None:
         self.contacts_service = contacts_service or ContactsService(logged_in_username=logged_in_username)
+        self.friend_request_service = friend_request_service or FriendRequestService(
+            logged_in_username=logged_in_username,
+            contacts_service=self.contacts_service,
+        )
         self.blocking_service = blocking_service or BlockingService(logged_in_username=logged_in_username)
         self.main_window: MainWindow | None = None
         self._open_chat_for_contact_handler = open_chat_for_contact_handler
@@ -33,6 +39,9 @@ class ContactsController:
         self._blocked_contact_detail.bind_toggle_block_clicked(self._handle_toggle_block_clicked)
         self.blocking_service.subscribe_to_blocking_state_updates(self._handle_blocking_state_updated)
         self.contacts_service.subscribe_to_contact_list_updates(self._handle_contact_list_updated)
+        self.friend_request_service.subscribe_to_pending_peer_relationship_state_updates(
+            self._handle_pending_peer_relationship_state_updated,
+        )
 
     def bind(self, main_window: MainWindow) -> None:
         self.main_window = main_window
@@ -91,15 +100,18 @@ class ContactsController:
     def _handle_contact_list_updated(self) -> None:
         self._refresh_contact_and_friend_request_list()
 
+    def _handle_pending_peer_relationship_state_updated(self, _update: PendingPeerRelationshipStateUpdate) -> None:
+        self._refresh_contact_and_friend_request_list()
+
     def _refresh_contact_and_friend_request_list(self) -> None:
         if self.main_window is None:
             return
-        friend_requests = self.contacts_service.get_friend_requests()
+        pending_friend_request_usernames = self.friend_request_service.get_pending_friend_requests_usernames()
         contact_usernames = set(self.contacts_service.get_contact_usernames())
         blocked_contact_usernames = self.blocking_service.all_blocked_usernames()
         contact_usernames.difference_update(blocked_contact_usernames)
         self.main_window.set_contact_related_list(
-            friend_requests,
+            sorted(pending_friend_request_usernames),
             sorted(contact_usernames),
             sorted(blocked_contact_usernames),
         )

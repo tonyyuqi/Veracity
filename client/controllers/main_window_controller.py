@@ -21,10 +21,7 @@ class MainWindowController:
         self._logged_in_username = logged_in_username
         messaging_protocol = MessagingProtocol(logged_in_username=logged_in_username)
         blocking_service = BlockingService(logged_in_username=logged_in_username)
-        contacts_service = ContactsService(
-            logged_in_username=logged_in_username,
-            protocol=messaging_protocol,
-        )
+        contacts_service = ContactsService(logged_in_username=logged_in_username)
         recent_contact_service = RecentContactService(logged_in_username=logged_in_username)
         envelope_service = EnvelopeService()
         messaging_service = MessagingService(
@@ -41,7 +38,6 @@ class MainWindowController:
             blocking_service=blocking_service,
             contacts_service=contacts_service,
             envelope_service=envelope_service,
-            pending_peer_relationship_store=contacts_service.pending_peer_relationship_store,
             recent_contact_service=recent_contact_service,
         )
         message_destruction_service = MessageDestructionService(
@@ -51,6 +47,7 @@ class MainWindowController:
         self.contacts_controller = contacts_controller or ContactsController(
             logged_in_username=logged_in_username,
             contacts_service=contacts_service,
+            friend_request_service=friend_request_service,
             blocking_service=blocking_service,
         )
         self.messaging_controller = messaging_controller or MessagingController(

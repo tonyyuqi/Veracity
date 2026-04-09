@@ -26,18 +26,6 @@ class MessagingAPI(BaseAPI):
             stream_event_handler=self._handle_stream_event,
         )
 
-    def request_conversation_data_from_server(self) -> dict[str, dict[str, object]]:
-        pass
-
-    def request_contact_usernames_from_server(self) -> list[str]:
-        pass
-
-    def request_friend_requests_from_server(self) -> list[str]:
-        pass
-
-    def request_contact_messages_by_username_from_server(self, username: str) -> list[dict[str, object]]:
-        pass
-
     def send_packet_to_contact(self, username: str, packet_content: str) -> SendPacketResult:
         if not self._logged_in_username:
             return SendPacketResult(submitted=False)

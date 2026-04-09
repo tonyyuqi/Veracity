@@ -22,6 +22,20 @@ class PendingPeerRelationshipStore:
         row = self._get_row(owner_username, peer_username)
         return None if row is None else row.active_request_id
 
+    def list_pending_usernames(self, owner_username: str) -> list[str]:
+        normalized_owner = _normalize_non_empty(owner_username, "owner_username")
+        with self._db.session() as session:
+            rows = (
+                session.query(PendingPeerRelationshipRow)
+                .filter_by(owner_username=normalized_owner)
+                .order_by(
+                    PendingPeerRelationshipRow.updated_at.desc(),
+                    PendingPeerRelationshipRow.peer_username.asc(),
+                )
+                .all()
+            )
+        return [row.peer_username for row in rows]
+
     def upsert_pending_relationship(
         self,
         owner_username: str,
