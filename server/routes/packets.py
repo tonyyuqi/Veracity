@@ -7,9 +7,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 
-from routes.security import require_authenticated_session
+from routes.security import require_authenticated_device_session
 from schemas.packets import ServerRelayRequest, ServerRelayResult
-from services.auth.sessions import AuthenticatedSession, check_session_token
+from services.auth.sessions import (
+    AuthenticatedDeviceSession,
+    check_session_token,
+    require_device_session,
+)
 from services.queue import (
     EnqueueResult,
     delete_queued_packet,
@@ -70,7 +74,7 @@ online_clients = _OnlineClientManager()
 @router.post("/packets/send", response_model=ServerRelayResult)
 async def send_packet_via_server(
     req: ServerRelayRequest,
-    authenticated_session: Annotated[AuthenticatedSession, Depends(require_authenticated_session)],
+    authenticated_session: Annotated[AuthenticatedDeviceSession, Depends(require_authenticated_device_session)],
 ):
     envelope = {
         "sender": authenticated_session.username,
@@ -96,15 +100,8 @@ async def send_packet_via_server(
 
 @router.websocket("/ws/packets")
 async def connect_packet_stream(websocket: WebSocket):
-    token = websocket.query_params.get("token", "")
-    if not token:
-        await websocket.close(code=1008, reason="Missing bearer token")
-        return
-
-    try:
-        authenticated_session = check_session_token(token)
-    except HTTPException:
-        await websocket.close(code=1008, reason="Unauthorized")
+    authenticated_session = await _require_packet_stream_session(websocket)
+    if authenticated_session is None:
         return
 
     username = authenticated_session.username
@@ -129,6 +126,28 @@ async def connect_packet_stream(websocket: WebSocket):
         pass
     finally:
         await online_clients.disconnect(username, websocket)
+
+
+async def _require_packet_stream_session(websocket: WebSocket) -> AuthenticatedDeviceSession | None:
+    token = websocket.query_params.get("token", "")
+    if not token:
+        await _close_packet_stream(websocket, reason="Missing bearer token")
+        return None
+
+    try:
+        return require_device_session(check_session_token(token))
+    except HTTPException as exc:
+        await _close_packet_stream(websocket, reason=_websocket_close_reason(exc))
+        return None
+
+
+async def _close_packet_stream(websocket: WebSocket, reason: str) -> None:
+    await websocket.close(code=1008, reason=reason)
+
+
+def _websocket_close_reason(exc: HTTPException) -> str:
+    detail = exc.detail
+    return detail if isinstance(detail, str) and detail else "Unauthorized"
 
 
 async def _drain_queued_packets(username: str, websocket: WebSocket) -> None:

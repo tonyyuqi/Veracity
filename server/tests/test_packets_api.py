@@ -1,4 +1,7 @@
-from conftest import FIXED_TIMESTAMP, otp_from_uri
+import pytest
+from starlette.websockets import WebSocketDisconnect
+
+from conftest import FIXED_TIMESTAMP, make_prekey_bundle_registration_payload, otp_from_uri
 
 
 def _register(client, username: str, password: str = "Password1!"):
@@ -29,20 +32,33 @@ def _auth_headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
+def _register_device(client, username: str, access_token: str, seed: int) -> str:
+    payload, _identity = make_prekey_bundle_registration_payload(seed, username=username)
+    response = client.post(
+        "/devices/prekey-bundles",
+        json=payload,
+        headers=_auth_headers(access_token),
+    )
+    assert response.status_code == 201
+    return response.json()["device_id"]
+
+
 def test_send_packet_delivers_to_online_destination(client):
     _, alice_login = _register_and_login(client, username="alice")
     _, bob_login = _register_and_login(client, username="bob")
+    _register_device(client, username="alice", access_token=alice_login["access_token"], seed=1)
+    _register_device(client, username="bob", access_token=bob_login["access_token"], seed=2)
     alice_headers = _auth_headers(alice_login["access_token"])
 
     with client.websocket_connect(f"/ws/packets?token={bob_login['access_token']}") as bob_ws:
         response = client.post(
             "/packets/send",
-            json={"sender": "bob", "payload": "hello bob"},
+            json={"recipient": "bob", "payload": "hello bob"},
             headers=alice_headers,
         )
 
         assert response.status_code == 200
-        assert response.json() == {"delivered": True, "delivered_connections": 1}
+        assert response.json() == {"delivered": True, "queued": False}
 
         pushed = bob_ws.receive_json()
         assert pushed["sender"] == "alice"
@@ -53,19 +69,45 @@ def test_send_packet_delivers_to_online_destination(client):
 def test_send_packet_reports_offline_destination(client):
     _, alice_login = _register_and_login(client, username="alice")
     _register(client, username="bob")
+    _register_device(client, username="alice", access_token=alice_login["access_token"], seed=1)
 
     response = client.post(
         "/packets/send",
-        json={"sender": "bob", "payload": "offline ping"},
+        json={"recipient": "bob", "payload": "offline ping"},
         headers=_auth_headers(alice_login["access_token"]),
     )
 
     assert response.status_code == 200
-    assert response.json() == {"delivered": False, "delivered_connections": 0}
+    assert response.json() == {"delivered": False, "queued": True}
+
+
+def test_send_packet_requires_active_device_session(client):
+    _register(client, username="bob")
+    _, alice_login = _register_and_login(client, username="alice")
+
+    response = client.post(
+        "/packets/send",
+        json={"recipient": "bob", "payload": "hello"},
+        headers=_auth_headers(alice_login["access_token"]),
+    )
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Active device session required"}
+
+
+def test_packet_stream_requires_active_device_session(client):
+    _, alice_login = _register_and_login(client, username="alice")
+
+    with pytest.raises(WebSocketDisconnect) as exc_info:
+        with client.websocket_connect(f"/ws/packets?token={alice_login['access_token']}"):
+            pass
+
+    assert exc_info.value.code == 1008
+    assert exc_info.value.reason == "Active device session required"
 
 
 def test_send_packet_rejects_missing_or_malformed_bearer_header(client):
-    payload = {"sender": "bob", "payload": "hello"}
+    payload = {"recipient": "bob", "payload": "hello"}
 
     missing_header = client.post("/packets/send", json=payload)
     malformed_header = client.post(
