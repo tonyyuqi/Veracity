@@ -18,6 +18,7 @@ class MainWindowFriendRequestDetailBaseWidget(QWidget):
         self._username = ""
         self._title_text = title_text
         self._subtitle_text = subtitle_text
+        self._open_chat_handler: Callable[[str], None] | None = None
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -53,6 +54,19 @@ class MainWindowFriendRequestDetailBaseWidget(QWidget):
         self._username = username.strip()
         self._subtitle_label.setText(self._subtitle_text.format(username=self._username))
 
+    def bind_open_chat_clicked(self, handler: Callable[[str], None]) -> None:
+        self._open_chat_handler = handler
+
+    def _build_open_chat_button(self) -> QPushButton:
+        button = QPushButton("Open Chat")
+        button.setObjectName("primaryButton")
+        button.clicked.connect(self._handle_open_chat_clicked)
+        return button
+
+    def _handle_open_chat_clicked(self) -> None:
+        if self._open_chat_handler is not None and self._username:
+            self._open_chat_handler(self._username)
+
 
 class MainWindowFriendRequestReceiverDetailWidget(MainWindowFriendRequestDetailBaseWidget):
     _TITLE_TEXT = "Incoming friend request"
@@ -69,6 +83,9 @@ class MainWindowFriendRequestReceiverDetailWidget(MainWindowFriendRequestDetailB
         )
 
     def _build_actions(self, layout: QHBoxLayout) -> None:
+        self._open_chat_button = self._build_open_chat_button()
+        layout.addWidget(self._open_chat_button)
+
         self._accept_button = QPushButton("Accept")
         self._accept_button.setObjectName("friendRequestAcceptButton")
         self._accept_button.clicked.connect(self._handle_accept_clicked)
@@ -121,6 +138,9 @@ class MainWindowFriendRequestSenderDetailWidget(MainWindowFriendRequestDetailBas
         )
 
     def _build_actions(self, layout: QHBoxLayout) -> None:
+        self._open_chat_button = self._build_open_chat_button()
+        layout.addWidget(self._open_chat_button)
+
         self._cancel_button = QPushButton("Cancel")
         self._cancel_button.setObjectName("secondaryButton")
         self._cancel_button.clicked.connect(self._handle_cancel_clicked)
