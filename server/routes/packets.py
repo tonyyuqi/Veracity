@@ -10,6 +10,12 @@ from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisco
 from routes.security import require_authenticated_session
 from schemas.packets import SendPacketViaServerRequest, SendPacketViaServerResponse
 from services.auth.sessions import AuthenticatedSession, check_session_token
+from services.queue import (
+    EnqueueResult,
+    delete_queued_packet,
+    enqueue_packet,
+    fetch_queued_packets,
+)
 
 router = APIRouter(tags=["packets"])
 logger = logging.getLogger(__name__)
@@ -20,8 +26,7 @@ class _OnlineClientManager:
         self._connections_by_username: dict[str, set[WebSocket]] = defaultdict(set)
         self._lock = asyncio.Lock()
 
-    async def connect(self, username: str, websocket: WebSocket) -> None:
-        await websocket.accept()
+    async def register(self, username: str, websocket: WebSocket) -> None:
         async with self._lock:
             self._connections_by_username[username].add(websocket)
 
@@ -69,16 +74,24 @@ async def send_packet_via_server(
 ):
     envelope = {
         "sender": authenticated_session.username,
-        "receiver": req.sender,
+        "receiver": req.recipient,
         "payload": req.payload,
     }
-    delivered_connections = await online_clients.send_packet(req.sender, envelope)
-    if delivered_connections == 0:
-        logger.warning("packets.send.destination_offline: %s", req.sender)
-    return SendPacketViaServerResponse(
-        delivered=delivered_connections > 0,
-        delivered_connections=delivered_connections,
+    delivered = await online_clients.send_packet(req.recipient, envelope)
+    if delivered > 0:
+        return SendPacketViaServerResponse(delivered=True, queued=False)
+
+    result = enqueue_packet(
+        recipient=req.recipient,
+        sender=authenticated_session.username,
+        payload=req.payload,
     )
+    if result is EnqueueResult.RECIPIENT_NOT_FOUND:
+        raise HTTPException(status_code=404, detail="Recipient not found")
+    if result is EnqueueResult.QUEUE_FULL:
+        raise HTTPException(status_code=507, detail="Recipient queue is full")
+
+    return SendPacketViaServerResponse(delivered=False, queued=True)
 
 
 @router.websocket("/ws/packets")
@@ -95,12 +108,36 @@ async def connect_packet_stream(websocket: WebSocket):
         return
 
     username = authenticated_session.username
-    await online_clients.connect(username, websocket)
+    await websocket.accept()
     try:
+        # Drain queued messages BEFORE registering as online.
+        #
+        # Strictly speaking, the repeated-init pattern (every outbound message
+        # carries X3DH init metadata until acknowledged) makes session
+        # establishment immune to message arrival order.  Even if a live
+        # message overtakes a queued one, both carry valid init metadata, so
+        # the recipient can establish the session from whichever arrives first.
+        #
+        # We still drain first as a belt-and-suspenders measure: it guarantees
+        # messages reach the client in chronological order, avoiding unnecessary
+        # UI reordering and keeping the protocol stack's assumptions simple.
+        await _drain_queued_packets(username, websocket)
+        await online_clients.register(username, websocket)
         while True:
-            # Keep the connection alive.
             await websocket.receive_text()
     except WebSocketDisconnect:
         pass
     finally:
         await online_clients.disconnect(username, websocket)
+
+
+async def _drain_queued_packets(username: str, websocket: WebSocket) -> None:
+    packets = fetch_queued_packets(username)
+    for packet in packets:
+        envelope = {
+            "sender": packet.sender,
+            "receiver": username,
+            "payload": packet.payload,
+        }
+        await websocket.send_json(envelope)
+        delete_queued_packet(packet.id)

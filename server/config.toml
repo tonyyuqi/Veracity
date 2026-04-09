@@ -29,3 +29,8 @@ register_rate_limit_attempts = 5
 register_rate_limit_window_seconds = 300
 login_rate_limit_attempts = 5
 login_rate_limit_window_seconds = 300
+
+[queue]
+ttl_seconds = 604800               # 7 days
+max_per_recipient = 10000          # ceiling per recipient to prevent disk abuse
+maintenance_interval_seconds = 3600 # hourly expired-packet purge + VACUUM

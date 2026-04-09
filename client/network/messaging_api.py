@@ -49,7 +49,7 @@ class MessagingAPI(BaseAPI):
             return SendPacketResult(submitted=False, delivered=False)
 
         payload = json.dumps({
-            "sender": username.strip(),
+            "recipient": username.strip(),
             "payload": packet_content,
         }).encode("utf-8")
         send_request = request.Request(

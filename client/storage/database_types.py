@@ -90,6 +90,29 @@ class SessionSharedKeyRow(DatabaseBase):
     )
 
 
+class UnackedX3DHInitRow(DatabaseBase):
+    """
+    If this row exists, it means we have sent an outbound X3DH handshake,
+    but still awaiting the recipient's first reply. We must persist this
+    state and resend the init_metadata for every outbound message until
+    we receive a reply message from the recipient, confirming the session.
+
+    If we don't persist / resend everytime, then if the first packet of the
+    conversation (which is the only one containing X3DH init metadata) is lost
+    in transit, then the convesation is permanently broken for both parties.
+    
+    Thus, this row can ONLY be deleted when we receive a reply / confirmation.
+    """
+    __tablename__ = "unacked_x3dh_inits"
+
+    username: Mapped[str] = mapped_column(String, primary_key=True)
+    peer_username: Mapped[str] = mapped_column(String, primary_key=True)
+    init_metadata_sealed: Mapped[str] = mapped_column(String, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+
 class PeerIdentityRow(DatabaseBase):
     __tablename__ = "peer_identities"
 

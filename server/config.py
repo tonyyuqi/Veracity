@@ -42,6 +42,14 @@ class AuthConfig(BaseModel):
     login_rate_limit_window_seconds: int = Field(default=300, ge=1)
 
 
+class QueueConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ttl_seconds: int = Field(default=604800, ge=60)
+    max_per_recipient: int = Field(default=10000, ge=100)
+    maintenance_interval_seconds: int = Field(default=3600, ge=60)
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -49,6 +57,7 @@ class Config(BaseModel):
     database: DatabaseConfig = DatabaseConfig()
     argon2: Argon2Config = Argon2Config()
     auth: AuthConfig = AuthConfig()
+    queue: QueueConfig = QueueConfig()
 
 
 def _load_config() -> Config:

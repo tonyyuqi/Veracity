@@ -4,7 +4,7 @@ Database engine and session management for Project Veracity server.
 
 from pathlib import Path
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import sessionmaker
 
 from config import cfg
@@ -18,9 +18,10 @@ engine = create_engine(_db_url, echo=cfg.database.echo)
 
 @event.listens_for(engine, "connect")
 def _set_sqlite_pragma(dbapi_connection, connection_record):
-    """SQLite does not enforce foreign keys by default. Enable on every connection."""
     cursor = dbapi_connection.cursor()
-    cursor.execute("PRAGMA foreign_keys=ON")
+    cursor.execute("PRAGMA foreign_keys = ON")
+    cursor.execute("PRAGMA secure_delete = ON")
+    cursor.execute("PRAGMA journal_mode = DELETE")
     cursor.close()
 
 
@@ -35,3 +36,10 @@ def init_db() -> None:
 def get_session():
     """Open a transactional session: auto-commits on clean exit, auto-rolls back on exception."""
     return SessionFactory.begin()
+
+
+def vacuum() -> None:
+    """Reclaim disk space and physically erase deleted data."""
+    with engine.connect() as conn:
+        conn.execute(text("VACUUM"))
+        conn.commit()

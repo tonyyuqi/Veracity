@@ -38,6 +38,7 @@ class SecureMessagingProtocol:
         session_key_store: SessionKeyStore | None = None,
         access_token_store: AccessTokenStore | None = None,
     ) -> None:
+        self._logged_in_username = logged_in_username
         self._conversation_protocol = conversation_protocol or ConversationProtocol(logged_in_username)
         self._envelope_protocol = envelope_protocol or EnvelopeProtocol()
         self._api = messaging_api or MessagingAPI(logged_in_username=logged_in_username)
@@ -82,6 +83,7 @@ class SecureMessagingProtocol:
             conversation_id=self._conversation_protocol.conversation_id(username),
         ).decrypt(inbound_packet.sealed_message)
         envelope = self._envelope_protocol.deserialize_envelope(raw_envelope)
+        self._x3dh_protocol.confirm_session(username)
         for callback in list(self._incoming_envelope_callbacks):
             callback(username, envelope)
 
@@ -100,11 +102,27 @@ class SecureMessagingProtocol:
 
     def _resolve_incoming_packet(self, username: str, packet: MessagePacket) -> InboundPacket | None:
         if isinstance(packet, MessageWithX3DHInitPacket):
-            shared_key = self._x3dh_protocol.establish_inbound_session(username, packet)
-            return InboundPacket(shared_key=shared_key, sealed_message=packet.sealed_message)
+            return self._resolve_x3dh_init_packet(username, packet)
         if isinstance(packet, MessagePacket):
             shared_key = self._x3dh_protocol.get_shared_key(username)
             if shared_key is None:
                 return None
             return InboundPacket(shared_key=shared_key, sealed_message=packet.sealed_message)
         raise TypeError(f"Unsupported packet type: {type(packet)!r}")
+
+    def _resolve_x3dh_init_packet(self, username: str, packet: MessageWithX3DHInitPacket) -> InboundPacket:
+        existing_key = self._x3dh_protocol.get_shared_key(username)
+        if existing_key is None:
+            shared_key = self._x3dh_protocol.establish_inbound_session(username, packet)
+            return InboundPacket(shared_key=shared_key, sealed_message=packet.sealed_message)
+        # Session exists. Do we also have a pending outbound init to this peer?
+        # If not -> session is established (confirmed or inbound-accepted) -> use existing key.
+        # If yes -> simultaneous initiation -> tiebreak.
+        if self._x3dh_protocol.unacked_init_packet(username) is None:
+            return InboundPacket(shared_key=existing_key, sealed_message=packet.sealed_message)
+
+        # Simultaneous initiation: lexicographically lower username's outbound wins.
+        if self._logged_in_username < username:
+            return InboundPacket(shared_key=existing_key, sealed_message=packet.sealed_message)
+        shared_key = self._x3dh_protocol.establish_inbound_session(username, packet)
+        return InboundPacket(shared_key=shared_key, sealed_message=packet.sealed_message)
