@@ -3,6 +3,16 @@ requirements/
 design_choice.txt
 client/mock_data/
 formal/tla/Alloy.app/
+capture*.har
+capture*.mitm
+normalized_events.jsonl
+security_test.zip
+veracity_key.pem
+sts-2.1.2/
+security_test/*
+!security_test/README.md
+ciphertext-streams-evidence/*
+!ciphertext-streams-evidence/README.md
 
 *.db
 *.db-wal
