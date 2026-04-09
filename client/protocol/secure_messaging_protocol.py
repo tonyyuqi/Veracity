@@ -38,7 +38,8 @@ class SecureMessagingProtocol:
         session_key_store: SessionKeyStore | None = None,
         access_token_store: AccessTokenStore | None = None,
     ) -> None:
-        self._logged_in_username = logged_in_username
+        # Username is for tiebreaking simutaenous X3DH initiation in _resolve_incoming_packet.
+        self._logged_in_username = logged_in_username 
         self._chat_protocol = chat_protocol or ChatProtocol(logged_in_username)
         self._envelope_protocol = envelope_protocol or EnvelopeProtocol()
         self._api = messaging_api or MessagingAPI(logged_in_username=logged_in_username)
