@@ -209,7 +209,7 @@ class MessagingController(QObject):
         if self.chat_view is None or username != self._selected_contact_username:
             return
         self._append_chat_envelope(message)
-        QTimer.singleShot(0, self.chat_view.scroll_to_bottom)
+        self._schedule_scroll_to_bottom_and_sync_visible_reads()
 
     @Slot(str, object)
     def _refresh_ui_for_incoming_friend_request(self, username: str, request: FriendRequestEnvelope) -> None:
@@ -694,10 +694,21 @@ class MessagingController(QObject):
                 lambda: self.chat_view.restore_scroll_after_prepend(previous_value, previous_maximum),
             )
         elif scroll_to_bottom:
-            QTimer.singleShot(0, self.chat_view.scroll_to_bottom)
+            self._schedule_scroll_to_bottom_and_sync_visible_reads()
 
         self._sync_visible_messages_as_read()
         self._schedule_next_message_expiration()
+
+    def _schedule_scroll_to_bottom_and_sync_visible_reads(self) -> None:
+        if self.chat_view is None:
+            return
+        QTimer.singleShot(0, self._scroll_to_bottom_and_sync_visible_reads)
+
+    def _scroll_to_bottom_and_sync_visible_reads(self) -> None:
+        if self.chat_view is None:
+            return
+        self.chat_view.scroll_to_bottom()
+        self._sync_visible_messages_as_read()
 
     def _append_chat_envelope(self, envelope: StorageRequiredEnvelope) -> None:
         if self.chat_view is None:
