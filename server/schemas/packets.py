@@ -7,7 +7,19 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from schemas.common import USERNAME_PATTERN
 
 
-class SendPacketViaServerRequest(BaseModel):
+class ServerRelayRequest(BaseModel):
+    """
+    Client asks the server to relay an encrypted packet to another user.
+    
+    If the recipient online, server pushes the packet over their
+    WebSocket connection immediately. If offline, server stores the
+    packet in a queue till the recipient reconnects 
+
+    Notes: 
+    - If no reconnection up to a configured TTL, packet deleted.
+    - The server never inspects or decrypts `payload` it is opaque ciphertext
+    that only the recipient's client can read.
+    """
     model_config = ConfigDict(extra="forbid")
 
     recipient: str = Field(min_length=3, max_length=20, pattern=USERNAME_PATTERN)
@@ -19,6 +31,14 @@ class SendPacketViaServerRequest(BaseModel):
         return value.lower()
 
 
-class SendPacketViaServerResponse(BaseModel):
+class ServerRelayResult(BaseModel):
+    """
+    Reports what the server did with the relayed packet:
+
+    delivered=True,  queued=False  ->  recipient was online, pushed in real time
+    delivered=False, queued=True   ->  recipient was offline, stored for later
+    HTTP 404                       ->  recipient does not exist
+    HTTP 507                       ->  recipient's queue is full
+    """
     delivered: bool
     queued: bool

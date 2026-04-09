@@ -8,7 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 
 from routes.security import require_authenticated_session
-from schemas.packets import SendPacketViaServerRequest, SendPacketViaServerResponse
+from schemas.packets import ServerRelayRequest, ServerRelayResult
 from services.auth.sessions import AuthenticatedSession, check_session_token
 from services.queue import (
     EnqueueResult,
@@ -67,9 +67,9 @@ class _OnlineClientManager:
 online_clients = _OnlineClientManager()
 
 
-@router.post("/packets/send", response_model=SendPacketViaServerResponse)
+@router.post("/packets/send", response_model=ServerRelayResult)
 async def send_packet_via_server(
-    req: SendPacketViaServerRequest,
+    req: ServerRelayRequest,
     authenticated_session: Annotated[AuthenticatedSession, Depends(require_authenticated_session)],
 ):
     envelope = {
@@ -79,7 +79,7 @@ async def send_packet_via_server(
     }
     delivered = await online_clients.send_packet(req.recipient, envelope)
     if delivered > 0:
-        return SendPacketViaServerResponse(delivered=True, queued=False)
+        return ServerRelayResult(delivered=True, queued=False)
 
     result = enqueue_packet(
         recipient=req.recipient,
@@ -91,7 +91,7 @@ async def send_packet_via_server(
     if result is EnqueueResult.QUEUE_FULL:
         raise HTTPException(status_code=507, detail="Recipient queue is full")
 
-    return SendPacketViaServerResponse(delivered=False, queued=True)
+    return ServerRelayResult(delivered=False, queued=True)
 
 
 @router.websocket("/ws/packets")
