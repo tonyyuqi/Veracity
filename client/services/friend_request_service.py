@@ -279,6 +279,7 @@ class FriendRequestService:
         self._add_recent_contact_if_missing(normalized_username)
         self._mark_incoming_friend_request_received(normalized_username, request.request_id)
         self._notify_incoming_friend_request(normalized_username, request)
+        self._notify_pending_peer_relationship_state_updated(normalized_username, PendingPeerRelationshipState.RECEIVED)
 
     def _handle_incoming_accept_friend_request(self, username: str, acceptance: AcceptFriendRequestEnvelope) -> None:
         normalized_username = self._normalize_username(username)
@@ -382,7 +383,6 @@ class FriendRequestService:
             PendingPeerRelationshipState.RECEIVED,
             active_request_id=request_id,
         )
-        self._notify_pending_peer_relationship_state_updated(username, PendingPeerRelationshipState.RECEIVED)
 
     def _notify_incoming_friend_request(self, username: str, request: FriendRequestEnvelope) -> None:
         for callback in list(self._incoming_friend_request_callbacks):
