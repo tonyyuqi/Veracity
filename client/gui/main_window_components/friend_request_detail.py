@@ -33,7 +33,7 @@ class MainWindowFriendRequestDetailWidget(QWidget):
         self.decline_button = QPushButton("Decline")
         self.decline_button.setObjectName("friendRequestDeclineButton")
         self.block_button = QPushButton("Block")
-        self.block_button.setObjectName("friendRequestBlockButton")
+        self.block_button.setObjectName("destructiveButton")
 
         action_layout.addWidget(self.accept_button)
         action_layout.addWidget(self.decline_button)

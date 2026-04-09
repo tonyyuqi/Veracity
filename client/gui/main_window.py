@@ -240,6 +240,36 @@ class MainWindow(QWidget):
         )
         return confirm == QMessageBox.StandardButton.Yes
 
+    def confirm_remove_contact(self, username: str) -> bool:
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle("Remove Contact")
+        dialog.setIcon(QMessageBox.Icon.Warning)
+        dialog.setText(f"Remove {username} from your contacts?")
+        dialog.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        dialog.setDefaultButton(QMessageBox.StandardButton.No)
+
+        yes_button = dialog.button(QMessageBox.StandardButton.Yes)
+        no_button = dialog.button(QMessageBox.StandardButton.No)
+        if yes_button is not None:
+            yes_button.setText("Yes, remove")
+            yes_button.setObjectName("destructiveButton")
+            yes_button.setDefault(False)
+            yes_button.setAutoDefault(False)
+            yes_button.style().unpolish(yes_button)
+            yes_button.style().polish(yes_button)
+            yes_button.update()
+        if no_button is not None:
+            no_button.setText("Cancel")
+            no_button.setObjectName("secondaryButton")
+            no_button.setDefault(True)
+            no_button.setAutoDefault(True)
+            no_button.style().unpolish(no_button)
+            no_button.style().polish(no_button)
+            no_button.update()
+
+        dialog.exec()
+        return dialog.clickedButton() == yes_button
+
     def inform_pending_friend_request(self, reason: str | None = None) -> None:
         QMessageBox.information(
             self,

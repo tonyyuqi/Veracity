@@ -413,6 +413,8 @@ class MessagingController(QObject):
 
     def _toggle_contact_from_context_menu(self, username: str) -> None:
         if self.contacts_service.is_contact(username):
+            if self.main_window is not None and not self.main_window.confirm_remove_contact(username):
+                return
             self.contacts_service.remove_contact(username)
         else:
             if self.main_window is not None:

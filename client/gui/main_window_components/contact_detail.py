@@ -39,7 +39,7 @@ class MainWindowContactDetailWidget(QWidget):
         actions_layout.addWidget(self._send_messages_button, 0, Qt.AlignmentFlag.AlignLeft)
 
         self._block_contact_button = QPushButton("Block Contact")
-        self._block_contact_button.setObjectName("friendRequestBlockButton")
+        self._block_contact_button.setObjectName("destructiveButton")
         self._block_contact_button.setFixedWidth(150)
         self._block_contact_button.setEnabled(False)
         self._block_contact_button.clicked.connect(self._handle_block_contact_button_clicked)

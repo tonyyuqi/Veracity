@@ -89,7 +89,7 @@ class MainWindowMessageRequestPromptReceiverSideWidget(_MainWindowMessageRequest
         self._decline_button.clicked.connect(self._handle_decline_clicked)
 
         self._block_button = QPushButton("Block")
-        self._block_button.setObjectName("friendRequestBlockButton")
+        self._block_button.setObjectName("destructiveButton")
         self._block_button.clicked.connect(self._handle_block_clicked)
 
         layout.addWidget(self._accept_button)

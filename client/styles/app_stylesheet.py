@@ -139,7 +139,7 @@ QPushButton#friendRequestAcceptButton:pressed {
 }
 
 QPushButton#friendRequestDeclineButton,
-QPushButton#friendRequestBlockButton {
+QPushButton#destructiveButton {
     color: #ffffff;
     border: 1px solid #a42a2a;
     background-color: qlineargradient(
@@ -152,7 +152,7 @@ QPushButton#friendRequestBlockButton {
 }
 
 QPushButton#friendRequestDeclineButton:hover,
-QPushButton#friendRequestBlockButton:hover {
+QPushButton#destructiveButton:hover {
     border: 1px solid #8f2424;
     background-color: qlineargradient(
         x1: 0, y1: 0, x2: 0, y2: 1,
@@ -164,7 +164,7 @@ QPushButton#friendRequestBlockButton:hover {
 }
 
 QPushButton#friendRequestDeclineButton:pressed,
-QPushButton#friendRequestBlockButton:pressed {
+QPushButton#destructiveButton:pressed {
     border: 1px solid #7a1e1e;
     color: #ffecec;
     padding-top: 4px;

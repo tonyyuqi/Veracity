@@ -43,7 +43,7 @@ class MainWindowBlockedContactDetailWidget(QWidget):
 
     def _sync_toggle_button_state(self) -> None:
         self._toggle_block_button.setText("Unblock" if self._is_blocked else "Block")
-        self._toggle_block_button.setObjectName("primaryButton" if self._is_blocked else "friendRequestBlockButton")
+        self._toggle_block_button.setObjectName("primaryButton" if self._is_blocked else "destructiveButton")
         style = self._toggle_block_button.style()
         style.unpolish(self._toggle_block_button)
         style.polish(self._toggle_block_button)
