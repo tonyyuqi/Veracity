@@ -240,11 +240,11 @@ class MainWindow(QWidget):
         )
         return confirm == QMessageBox.StandardButton.Yes
 
-    def inform_pending_friend_request(self) -> None:
+    def inform_pending_friend_request(self, reason: str | None = None) -> None:
         QMessageBox.information(
             self,
             "Friend Request Pending",
-            "This user has already sent you a friend request. Please handle their request first.",
+            reason or "You cannot send a friend request right now.",
         )
 
     def _show_section_and_sync_all_panes(self, section: MainWindowSidebarSection) -> None:

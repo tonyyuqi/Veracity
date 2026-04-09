@@ -418,7 +418,7 @@ class MessagingController(QObject):
             if self.main_window is not None:
                 permission = self.friend_request_service.get_friend_request_initiation_permission(username)
                 if not permission.allowed:
-                    self.main_window.inform_pending_friend_request()
+                    self.main_window.inform_pending_friend_request(permission.reason)
                     return
             self.contacts_service.add_contact(username)
         if username == self._selected_contact_username:
