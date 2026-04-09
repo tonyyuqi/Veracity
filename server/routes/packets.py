@@ -5,10 +5,10 @@ import logging
 from collections import defaultdict
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Response, WebSocket, WebSocketDisconnect
 
 from routes.security import require_authenticated_device_session
-from schemas.packets import ServerRelayRequest, ServerRelayResult
+from schemas.packets import RecipientDeviceTrustRequest, ServerRelayRequest, ServerRelayResult
 from services.auth.sessions import (
     AuthenticatedDeviceSession,
     check_session_token,
@@ -20,7 +20,12 @@ from services.queue import (
     enqueue_packet,
     fetch_queued_packets,
 )
-from services.recipient_devices import queued_packet_matches_active_device, verify_recipient_device
+from services.recipient_devices import (
+    TrustRecipientDeviceResult,
+    queued_packet_matches_active_device,
+    trust_recipient_device,
+    verify_recipient_device,
+)
 
 router = APIRouter(tags=["packets"])
 logger = logging.getLogger(__name__)
@@ -85,7 +90,15 @@ async def send_packet_via_server(
     if not device_check.recipient_exists:
         raise HTTPException(status_code=404, detail="Recipient not found")
     if device_check.device_changed:
-        raise HTTPException(status_code=409, detail=RECIPIENT_DEVICE_CHANGED_DETAIL)
+        raise HTTPException(
+            status_code=409,
+            detail=_build_device_change_detail(
+                recipient=req.recipient,
+                device_id=device_check.active_device_id,
+                identity_signing_key=device_check.identity_signing_key,
+                identity_dh_key=device_check.identity_dh_key,
+            ),
+        )
 
     envelope = {
         "sender": authenticated_session.username,
@@ -108,6 +121,28 @@ async def send_packet_via_server(
         raise HTTPException(status_code=507, detail="Recipient queue is full")
 
     return ServerRelayResult(queued=True)
+
+
+@router.post("/packets/trust-recipient-device", status_code=204)
+async def trust_packet_recipient_device(
+    req: RecipientDeviceTrustRequest,
+    authenticated_session: Annotated[AuthenticatedDeviceSession, Depends(require_authenticated_device_session)],
+):
+    result = trust_recipient_device(
+        authenticated_session.username,
+        req.recipient,
+        req.device_id,
+    )
+    if result is TrustRecipientDeviceResult.RECIPIENT_NOT_FOUND:
+        raise HTTPException(status_code=404, detail="Recipient not found")
+    if result is TrustRecipientDeviceResult.NO_ACTIVE_DEVICE:
+        raise HTTPException(status_code=409, detail="Recipient has no active device")
+    if result is TrustRecipientDeviceResult.ACTIVE_DEVICE_MISMATCH:
+        raise HTTPException(
+            status_code=409,
+            detail="Recipient active device changed before trust could be recorded",
+        )
+    return Response(status_code=204)
 
 
 @router.websocket("/ws/packets")
@@ -164,14 +199,9 @@ def _websocket_close_reason(exc: HTTPException) -> str:
 
 async def _drain_queued_packets(username: str, websocket: WebSocket) -> None:
     packets = fetch_queued_packets(username)
-    notified_pairs: set[tuple[str, str]] = set()
     for packet in packets:
         if not queued_packet_matches_active_device(username, packet.recipient_device_id):
             delete_queued_packet(packet.id)
-            pair = (packet.sender, username)
-            if pair not in notified_pairs:
-                await _notify_sender_of_device_change_refusal(packet.sender, username)
-                notified_pairs.add(pair)
             continue
 
         envelope = {
@@ -183,13 +213,22 @@ async def _drain_queued_packets(username: str, websocket: WebSocket) -> None:
         delete_queued_packet(packet.id)
 
 
-async def _notify_sender_of_device_change_refusal(sender: str, recipient: str) -> None:
-    await online_clients.send_packet(
-        sender,
-        {
-            "event": "server_delivery_refused",
-            "reason": "recipient_device_changed",
-            "peer": recipient,
-            "detail": RECIPIENT_DEVICE_CHANGED_DETAIL,
-        },
-    )
+def _build_device_change_detail(
+    *,
+    recipient: str,
+    device_id: str | None,
+    identity_signing_key: str | None,
+    identity_dh_key: str | None,
+) -> dict[str, str]:
+    detail = {
+        "code": "recipient_device_changed",
+        "peer": recipient,
+        "message": RECIPIENT_DEVICE_CHANGED_DETAIL,
+    }
+    if device_id:
+        detail["device_id"] = device_id
+    if identity_signing_key:
+        detail["identity_signing_key"] = identity_signing_key
+    if identity_dh_key:
+        detail["identity_dh_key"] = identity_dh_key
+    return detail

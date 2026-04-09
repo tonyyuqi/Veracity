@@ -139,7 +139,11 @@ class PeerIdentityRow(DatabaseBase):
     peer_device_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     signing_pub: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
     dh_pub: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
+    is_trusted: Mapped[bool] = mapped_column(default=False, nullable=False)
     first_seen_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(timezone.utc),
+    )
+    last_seen_at: Mapped[datetime] = mapped_column(
         default=lambda: datetime.now(timezone.utc),
     )
 

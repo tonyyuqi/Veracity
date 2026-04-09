@@ -14,7 +14,7 @@ from models.envelope import (
     MessageRejectedEnvelope,
     ReadAckEnvelope,
 )
-from network.messaging_api import MessagingAPI, SendPacketResult
+from network.messaging_api import MessagingAPI, SendPacketResult, TrustRecipientDeviceResult
 from protocol.secure_messaging_protocol import SecureMessagingProtocol
 
 
@@ -94,6 +94,12 @@ class MessagingProtocol:
 
     def stop_receiving_from_server(self) -> None:
         self._secure_messaging_protocol.stop_receiving_from_server()
+
+    def rebuild_session(self, username: str) -> bool:
+        return self._secure_messaging_protocol.rebuild_session(username)
+
+    def trust_recipient_device(self, username: str, device_id: str) -> TrustRecipientDeviceResult:
+        return self._api.trust_recipient_device(username, device_id)
 
     # MARK: service layer callback registration
 

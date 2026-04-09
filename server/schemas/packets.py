@@ -43,3 +43,15 @@ class ServerRelayResult(BaseModel):
     """
 
     queued: bool
+
+
+class RecipientDeviceTrustRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    recipient: str = Field(min_length=3, max_length=20, pattern=USERNAME_PATTERN)
+    device_id: str = Field(min_length=1, max_length=36)
+
+    @field_validator("recipient")
+    @classmethod
+    def canonicalize_recipient(cls, value: str) -> str:
+        return value.lower()

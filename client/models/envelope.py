@@ -28,6 +28,7 @@ class EnvelopeType(StrEnum):
     ACCEPT_FRIEND_REQUEST = "accept_friend_request"
     DECLINE_FRIEND_REQUEST = "decline_friend_request"
     CANCEL_FRIEND_REQUEST = "cancel_friend_request"
+    TRUST_PEER_IDENTITY = "trust_peer_identity"
     TIMESTAMP = "timestamp"
 
     @staticmethod
@@ -128,6 +129,11 @@ class DeclineFriendRequestEnvelope(StorageRequiredEnvelope):
 @dataclass
 class CancelFriendRequestEnvelope(StorageRequiredEnvelope):
     request_id: str
+
+
+@dataclass
+class TrustPeerIdentityEnvelope(StorageRequiredEnvelope):
+    pass
 
 
 @dataclass

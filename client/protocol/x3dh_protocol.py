@@ -16,6 +16,7 @@ from protocol.messaging_packet_protocol import MessageWithX3DHInitPacket
 from storage.access_token_store import AccessTokenStore
 from storage.database_types import DatabaseBase, UnackedX3DHInitRow
 from storage.identity_key_store import IdentityKeyStore
+from storage.peer_identity_store import PeerIdentityStore
 from storage.prekey_store import PreKeyStore
 from storage.secret_key_provider import KeyringKeyProvider
 from storage.session_key_store import SessionKeyStore
@@ -48,6 +49,7 @@ class X3DHProtocol:
         prekey_store: PreKeyStore | None = None,
         session_key_store: SessionKeyStore | None = None,
         access_token_store: AccessTokenStore | None = None,
+        peer_identity_store: PeerIdentityStore | None = None,
     ) -> None:
         self._logged_in_username = logged_in_username
         self._devices_api = devices_api or DevicesAPI()
@@ -55,6 +57,7 @@ class X3DHProtocol:
         self._prekey_store = prekey_store or PreKeyStore()
         self._session_key_store = session_key_store or SessionKeyStore()
         self._access_token_store = access_token_store or AccessTokenStore()
+        self._peer_identity_store = peer_identity_store or PeerIdentityStore()
         self._db = self._session_key_store._db
         self._db.create_tables(DatabaseBase)
         self._cipher = SecretCipher.for_purpose("unacked-x3dh-init", KeyringKeyProvider().get_root_key())
@@ -81,10 +84,19 @@ class X3DHProtocol:
     def ensure_outbound_session(self, username: str) -> X3DHOutboundSession:
         shared_key = self.get_shared_key(username)
         if shared_key is not None:
-            return X3DHOutboundSession(
-                shared_key=shared_key,
-                init_packet_metadata=self.unacked_init_packet(username),
-            )
+            meta = self._load_unacked_init(username)
+            if meta is not None:
+                outbound_session = _outbound_session_from_meta(shared_key, meta)
+                if outbound_session is not None:
+                    return outbound_session
+                logger.warning(
+                    "Recreating outbound session for %s->%s because stored init metadata is incomplete",
+                    self._logged_in_username,
+                    username,
+                )
+                self.reset_peer_session(username)
+                return self._initiate_new_session(username)
+            return X3DHOutboundSession(shared_key=shared_key)
         return self._initiate_new_session(username)
 
     def establish_inbound_session(self, username: str, packet: MessageWithX3DHInitPacket) -> X3DHInboundResult:
@@ -109,6 +121,10 @@ class X3DHProtocol:
         self._delete_unacked_init(username)
         return X3DHInboundResult(shared_key=shared_key, spk_priv=spk_priv, spk_pub=spk_pub)
 
+    def reset_peer_session(self, username: str) -> None:
+        self._session_key_store.delete_shared_key(self._logged_in_username, username)
+        self._delete_unacked_init(username)
+
     # ── private: new session initiation ─────────────────────────────
 
     def _initiate_new_session(self, username: str) -> X3DHOutboundSession:
@@ -132,6 +148,14 @@ class X3DHProtocol:
         if not is_valid_bundle:
             raise ValueError(f"Invalid prekey bundle signature for {username}")
 
+        self._peer_identity_store.observe_peer_identity(
+            self._logged_in_username,
+            bundle.username,
+            bundle.device_id,
+            bundle.identity_signing_key,
+            bundle.identity_dh_key,
+        )
+
         init = x3dh_initiate(
             ik_priv_initiator=identity.dh_priv,
             ik_pub_responder=bundle.identity_dh_key,
@@ -147,6 +171,8 @@ class X3DHProtocol:
             "ek_pub": base64.b64encode(init.ephemeral_pub).decode("ascii"),
             "spk_id": bundle.signed_prekey_id,
             "opk_id": bundle.one_time_prekey_id,
+            "peer_spk_pub": base64.b64encode(bundle.signed_prekey_pub).decode("ascii"),
+            "peer_ik_pub": base64.b64encode(bundle.identity_dh_key).decode("ascii"),
         }
         self._save_unacked_init(username, meta)
 
@@ -214,3 +240,25 @@ def _meta_dict_to_packet(meta: dict) -> MessageWithX3DHInitPacket:
         spk_id_responder=meta["spk_id"],
         opk_id_responder=meta.get("opk_id"),
     )
+
+
+def _outbound_session_from_meta(shared_key: bytes, meta: dict) -> X3DHOutboundSession | None:
+    peer_spk_pub = _decode_optional_b64(meta.get("peer_spk_pub"))
+    peer_ik_pub = _decode_optional_b64(meta.get("peer_ik_pub"))
+    if peer_spk_pub is None or peer_ik_pub is None:
+        return None
+    return X3DHOutboundSession(
+        shared_key=shared_key,
+        init_packet_metadata=_meta_dict_to_packet(meta),
+        peer_spk_pub=peer_spk_pub,
+        peer_ik_pub=peer_ik_pub,
+    )
+
+
+def _decode_optional_b64(value: object) -> bytes | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return base64.b64decode(value)
+    except Exception:
+        return None

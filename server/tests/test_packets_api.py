@@ -3,7 +3,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from conftest import FIXED_TIMESTAMP, make_prekey_bundle_registration_payload, otp_from_uri
 from database import get_session
-from models import QueuedPacket
+from models import QueuedPacket, RecipientDeviceTrust
 
 
 def _register(client, username: str, password: str = "Password1!"):
@@ -148,9 +148,13 @@ def test_send_packet_rejects_recipient_with_changed_device(client):
         )
 
     assert response.status_code == 409
-    assert response.json() == {
-        "detail": "Recipient active device changed; refusing delivery",
-    }
+    detail = response.json()["detail"]
+    assert detail["code"] == "recipient_device_changed"
+    assert detail["peer"] == "bob"
+    assert detail["message"] == "Recipient active device changed; refusing delivery"
+    assert detail["device_id"]
+    assert detail["identity_signing_key"]
+    assert detail["identity_dh_key"]
 
 
 def test_drain_queued_packets_drops_messages_for_changed_recipient_device(client):
@@ -169,15 +173,42 @@ def test_drain_queued_packets_drops_messages_for_changed_recipient_device(client
 
     _register_device(client, username="bob", access_token=bob_login["access_token"], seed=30)
 
-    with client.websocket_connect(f"/ws/packets?token={alice_login['access_token']}") as alice_ws:
-        with client.websocket_connect(f"/ws/packets?token={bob_login['access_token']}"):
-            notice = alice_ws.receive_json()
-
-    assert notice == {
-        "event": "server_delivery_refused",
-        "reason": "recipient_device_changed",
-        "peer": "bob",
-        "detail": "Recipient active device changed; refusing delivery",
-    }
+    with client.websocket_connect(f"/ws/packets?token={bob_login['access_token']}"):
+        pass
     with get_session() as session:
         assert session.query(QueuedPacket).count() == 0
+
+
+def test_trust_recipient_device_updates_sender_trust_to_current_active_device(client):
+    _, alice_login = _register_and_login(client, username="alice")
+    _, bob_login = _register_and_login(client, username="bob")
+    _register_device(client, username="alice", access_token=alice_login["access_token"], seed=1)
+    _register_device(client, username="bob", access_token=bob_login["access_token"], seed=2)
+
+    first_response = client.post(
+        "/packets/send",
+        json={"recipient": "bob", "payload": "first hello"},
+        headers=_auth_headers(alice_login["access_token"]),
+    )
+    assert first_response.status_code == 200
+
+    new_device_id = _register_device(client, username="bob", access_token=bob_login["access_token"], seed=20)
+
+    trust_response = client.post(
+        "/packets/trust-recipient-device",
+        json={"recipient": "bob", "device_id": new_device_id},
+        headers=_auth_headers(alice_login["access_token"]),
+    )
+    assert trust_response.status_code == 204
+
+    with get_session() as session:
+        trust = session.get(RecipientDeviceTrust, ("alice", "bob"))
+        assert trust is not None
+        assert trust.trusted_device_id == new_device_id
+
+    second_response = client.post(
+        "/packets/send",
+        json={"recipient": "bob", "payload": "second hello"},
+        headers=_auth_headers(alice_login["access_token"]),
+    )
+    assert second_response.status_code == 200

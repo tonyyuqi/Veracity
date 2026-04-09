@@ -1,9 +1,11 @@
 from datetime import datetime
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot  # pyright: ignore[reportMissingImports]
+from PySide6.QtWidgets import QMessageBox  # pyright: ignore[reportMissingImports]
 
 from gui.main_window_components.chat_view import MainWindowChatView
 from gui.main_window import MainWindow
+from gui.peer_fingerprint_dialog import PeerFingerprintDialog
 from gui.main_window_components.recent_contact_list import RecentContactContextMenuAction
 from models.chat_message_status import ChatMessageStatus
 from models.pending_peer_relationship_state import PendingPeerRelationshipState
@@ -18,6 +20,7 @@ from models.envelope import (
     MessageRejectedEnvelope,
     StorageRequiredEnvelope,
     TimestampEnvelope,
+    TrustPeerIdentityEnvelope,
 )
 from services.blocking_service import BlockingService
 from services.contacts_service import ContactsService
@@ -39,6 +42,7 @@ class MessagingController(QObject):
     _message_status_signal = Signal(str, object)
     _destruct_timer_update_signal = Signal(str, object)
     _pending_peer_relationship_state_signal = Signal(object)
+    _peer_identity_state_signal = Signal(str)
 
     def __init__(
         self,
@@ -116,6 +120,10 @@ class MessagingController(QObject):
             self._handle_pending_peer_relationship_state_update_queued,
             Qt.ConnectionType.QueuedConnection,
         )
+        self._peer_identity_state_signal.connect(
+            self._handle_peer_identity_state_update,
+            Qt.ConnectionType.QueuedConnection,
+        )
         self.blocking_service.subscribe_to_blocking_state_updates(self._handle_blocking_state_updated)
         self.contacts_service.subscribe_to_contact_list_updates(self._handle_contact_list_updated)
 
@@ -136,6 +144,7 @@ class MessagingController(QObject):
         self.messaging_service.subscribe_to_incoming_message_rejections(self._enqueue_incoming_message_rejected_update)
         self.messaging_service.subscribe_to_message_status_updates(self._enqueue_message_status_update)
         self.messaging_service.subscribe_to_message_destruct_timer_updates(self._enqueue_destruct_timer_update)
+        self.messaging_service.subscribe_to_peer_identity_state_updates(self._enqueue_peer_identity_state_update)
         self.friend_request_service.subscribe_to_pending_peer_relationship_state_updates(
             self._enqueue_pending_peer_relationship_state_update,
         )
@@ -155,6 +164,7 @@ class MessagingController(QObject):
         self.chat_view.bind_message_request_decline_clicked(self._handle_message_request_decline_clicked)
         self.chat_view.bind_message_request_block_clicked(self._handle_message_request_block_clicked)
         self.chat_view.bind_try_send_friend_request_clicked(self._handle_try_send_friend_request_clicked)
+        self.chat_view.bind_view_peer_fingerprint_clicked(self._handle_view_peer_fingerprint_requested)
         self.main_window.set_chat_view(self.chat_view)
         self.main_window.bind_send_message(self.handle_send_message)
         self._delete_expired_messages_and_update_ui()
@@ -205,6 +215,9 @@ class MessagingController(QObject):
 
     def _enqueue_pending_peer_relationship_state_update(self, update: PendingPeerRelationshipStateUpdate) -> None:
         self._pending_peer_relationship_state_signal.emit(update)
+
+    def _enqueue_peer_identity_state_update(self, username: str) -> None:
+        self._peer_identity_state_signal.emit(username)
 
     @Slot(str, object)
     def _refresh_ui_for_incoming_message(self, username: str, message: ChatMessageEnvelope) -> None:
@@ -271,6 +284,7 @@ class MessagingController(QObject):
     def _handle_message_status_update(self, message_id: str, status: ChatMessageStatus) -> None:
         if self.chat_view is not None:
             self.chat_view.update_message_status(message_id, status)
+        self._update_message_sending_state()
 
     @Slot(str, object)
     def _refresh_ui_for_incoming_message_rejected(self, username: str, rejection: MessageRejectedEnvelope) -> None:
@@ -295,6 +309,11 @@ class MessagingController(QObject):
     @Slot(object)
     def _handle_pending_peer_relationship_state_update_queued(self, update: PendingPeerRelationshipStateUpdate) -> None:
         self._handle_pending_peer_relationship_state_updated(update)
+
+    @Slot(str)
+    def _handle_peer_identity_state_update(self, username: str) -> None:
+        if username == self._selected_contact_username:
+            self._update_message_sending_state()
 
     def _load_selected_contact_chat(self) -> None:
         if self.chat_view is None or self.main_window is None:
@@ -562,6 +581,13 @@ class MessagingController(QObject):
             self.main_window.set_message_sending_enabled(False, "You cannot send messages to blocked contacts.")
             return
 
+        if not self.messaging_service.is_contact_identity_trusted(selected_username):
+            self.main_window.set_message_sending_enabled(
+                False,
+                "Peer identity changed. Review the new fingerprint before sending more messages.",
+            )
+            return
+
         if selected_username == self._logged_in_username or self.contacts_service.is_contact(selected_username):
             self.main_window.set_message_sending_enabled(True, "Send a message.")
             return
@@ -741,6 +767,7 @@ class MessagingController(QObject):
             CancelFriendRequestEnvelope: lambda _value: self.chat_view.add_friend_request_cancelled_mark(),
             DestructTimerUpdateEnvelope: lambda value: self.chat_view.add_destruct_timer_update_mark(value),
             MessageRejectedEnvelope: lambda value: self.chat_view.add_message_rejected_mark(value),
+            TrustPeerIdentityEnvelope: lambda _value: self.chat_view.add_trust_peer_identity_mark(),
         }
         renderer = renderers.get(type(item))
         if renderer is not None:
@@ -772,3 +799,33 @@ class MessagingController(QObject):
 
         self.open_chat_with_contact(normalized_username)
         return True
+
+    def _handle_view_peer_fingerprint_requested(self, username: str) -> None:
+        if self.main_window is None:
+            return
+        normalized_username = username.strip()
+        if not normalized_username:
+            return
+
+        fingerprint = self.messaging_service.get_contact_identity_fingerprint(normalized_username)
+        if not fingerprint:
+            QMessageBox.warning(
+                self.main_window,
+                "Fingerprint unavailable",
+                "The latest peer fingerprint is not available yet.",
+            )
+            return
+
+        dialog = PeerFingerprintDialog(normalized_username, fingerprint, self.main_window)
+        dialog.exec()
+        if dialog.decision() != PeerFingerprintDialog.TRUST_DECISION:
+            self._update_message_sending_state()
+            return
+
+        is_success, message, trust_envelope = self.messaging_service.trust_contact_identity(normalized_username)
+        if not is_success:
+            QMessageBox.warning(self.main_window, "Trust failed", message)
+        elif trust_envelope is not None and normalized_username == self._selected_contact_username and self.chat_view is not None:
+            self._append_chat_envelope(trust_envelope)
+            self._schedule_scroll_to_bottom_and_sync_visible_reads()
+        self._update_message_sending_state()

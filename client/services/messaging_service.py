@@ -40,13 +40,16 @@ from models.envelope import (
     ReadAckEnvelope,
     StorageRequiredEnvelope,
     TimestampEnvelope,
+    TrustPeerIdentityEnvelope,
 )
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from protocol.messaging_protocol import MessagingProtocol
 from services.blocking_service import BlockingService
 from services.contacts_service import ContactsService
 from services.envelope_service import EnvelopeService, StorageRequiredEnvelopeEntryPage
+from services.peer_identity_service import PeerIdentityService
 from services.recent_contact_service import RecentContactService
+from network.messaging_api import PeerIdentitySnapshot, SendPacketResult, ServerRefusedAck
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +68,7 @@ class MessagingService:
         contacts_service: ContactsService | None = None,
         envelope_service: EnvelopeService | None = None,
         recent_contact_service: RecentContactService | None = None,
+        peer_identity_service: PeerIdentityService | None = None,
     ) -> None:
         self._logged_in_username = logged_in_username
         self._messaging_protocol = messaging_protocol or MessagingProtocol(logged_in_username)
@@ -75,10 +79,12 @@ class MessagingService:
             protocol=self._messaging_protocol,
         )
         self._recent_contact_service = recent_contact_service or RecentContactService(logged_in_username=logged_in_username)
+        self._peer_identity_service = peer_identity_service or PeerIdentityService(logged_in_username=logged_in_username)
         self._incoming_message_callbacks: list[Callable[[str, ChatMessageEnvelope], None]] = []
         self._incoming_message_rejection_callbacks: list[Callable[[str, MessageRejectedEnvelope], None]] = []
         self._message_status_callbacks: list[Callable[[str, ChatMessageStatus], None]] = []
         self._destruct_timer_update_callbacks: list[Callable[[str, DestructTimerUpdateEnvelope], None]] = []
+        self._peer_identity_state_callbacks: list[Callable[[str], None]] = []
         self._messaging_protocol.subscribe_to_incoming_messages(self._handle_incoming_message)
         self._messaging_protocol.subscribe_to_incoming_delivery_acks(self._handle_incoming_delivery_ack)
         self._messaging_protocol.subscribe_to_incoming_destruct_timer_updates(self._handle_incoming_destruct_timer_update)
@@ -128,41 +134,76 @@ class MessagingService:
             return MessageDestructTimerOption.OFF
         return self._envelope_service.get_latest_destruct_timer_option(self._logged_in_username, username)
 
+    def is_contact_identity_trusted(self, username: str) -> bool:
+        normalized_username = username.strip()
+        if not normalized_username:
+            return True
+        return self._peer_identity_service.is_current_peer_trusted(normalized_username)
+
+    def get_contact_identity_fingerprint(self, username: str) -> str | None:
+        normalized_username = username.strip()
+        if not normalized_username:
+            return None
+        return self._peer_identity_service.current_peer_fingerprint(normalized_username)
+
+    def trust_contact_identity(self, username: str) -> tuple[bool, str, TrustPeerIdentityEnvelope | None]:
+        normalized_username = username.strip()
+        if not normalized_username:
+            return False, "Peer username is required.", None
+
+        peer_identity = self._peer_identity_service.current_peer_identity(normalized_username)
+        if peer_identity is None:
+            return False, "No peer identity is available to trust.", None
+        trusted_device_id = peer_identity.peer_device_id
+
+        trust_result = self._messaging_protocol.trust_recipient_device(
+            normalized_username,
+            trusted_device_id,
+        )
+        if not trust_result.is_success:
+            return False, trust_result.message, None
+
+        if not self._messaging_protocol.rebuild_session(normalized_username):
+            return False, "The new peer identity was accepted, but session rebuild failed.", None
+        refreshed_identity = self._peer_identity_service.current_peer_identity(normalized_username)
+        if refreshed_identity is None or refreshed_identity.peer_device_id != trusted_device_id:
+            return False, "Peer identity changed again while rebuilding the session. Review the latest fingerprint and try again.", None
+        if not self._peer_identity_service.trust_peer_identity(normalized_username, trusted_device_id):
+            return False, "The new peer identity was accepted, but local trust update failed.", None
+        trust_envelope = TrustPeerIdentityEnvelope(
+            sender=self._logged_in_username,
+            receiver=normalized_username,
+            sent_at=datetime.now(),
+        )
+        self._envelope_service.save_envelope(self._logged_in_username, trust_envelope)
+        self._notify_peer_identity_state_changed(normalized_username)
+        return True, "Trusted the new peer identity and rebuilt the session.", trust_envelope
+
     # MARK: controller layer command interfaces
 
     def send_message_to_contact(self, contact_username: str, message_text: str) -> ChatMessageEnvelope | None:
         """
-        Snapshot the contact's current self-destruct timer onto the outgoing message and
-        persist it locally only after the message has been submitted to the server.
+        Snapshot the contact's current self-destruct timer onto the outgoing message,
+        persist it locally, then reconcile its status with the server response.
         """
         if not contact_username or not self.can_send_message(message_text):
             return None
         normalized_username = contact_username.strip()
         if not normalized_username or self._blocking_service.is_blocked(normalized_username):
             return None
+        if not self.is_contact_identity_trusted(normalized_username):
+            return None
         if normalized_username != self._logged_in_username and not self._is_contact(normalized_username):
             return None
-        sent_at = datetime.now()
-        ttl, expire_at = self._build_message_expiration(normalized_username, sent_at)
-        message = ChatMessageEnvelope(
-            sender=self._logged_in_username,
-            receiver=normalized_username,
-            msg_id=str(uuid4()),
-            sent_at=sent_at,
-            message_text=message_text,
-            ttl=ttl,
-            expire_at=expire_at,
-            status=ChatMessageStatus.SENT,
-        )
-        if normalized_username == self._logged_in_username:
-            self._save_local_outgoing_message(normalized_username, message)
-            return message
-        send_result = self._messaging_protocol.send_message(normalized_username, message)
-        if not send_result.submitted:
-            return None
+
+        message = self._build_outgoing_chat_message(normalized_username, message_text)
         self._save_local_outgoing_message(normalized_username, message)
-        self._notify_message_status_updated(message.msg_id, message.status)
-        return message
+
+        if normalized_username == self._logged_in_username:
+            return message
+
+        send_result = self._messaging_protocol.send_message(normalized_username, message)
+        return self._resolve_outgoing_send_result(normalized_username, message, send_result)
 
     def set_self_destruct_timer_option_for_contact(
         self, contact_username: str, selected_option: MessageDestructTimerOption
@@ -238,6 +279,56 @@ class MessagingService:
         if self._update_local_message_status(delivery_ack.msg_id, ChatMessageStatus.DELIVERED):
             self._notify_message_status_updated(delivery_ack.msg_id, ChatMessageStatus.DELIVERED)
 
+    def _build_outgoing_chat_message(self, username: str, message_text: str) -> ChatMessageEnvelope:
+        sent_at = datetime.now()
+        ttl, expire_at = self._build_message_expiration(username, sent_at)
+        return ChatMessageEnvelope(
+            sender=self._logged_in_username,
+            receiver=username,
+            msg_id=str(uuid4()),
+            sent_at=sent_at,
+            message_text=message_text,
+            ttl=ttl,
+            expire_at=expire_at,
+            status=ChatMessageStatus.SENT,
+        )
+
+    def _resolve_outgoing_send_result(
+        self,
+        username: str,
+        message: ChatMessageEnvelope,
+        send_result: SendPacketResult,
+    ) -> ChatMessageEnvelope:
+        if send_result.submitted:
+            return message
+        if send_result.server_refused_ack and self._handle_server_refused_ack(
+            username,
+            message,
+            send_result.server_refused_ack,
+        ):
+            return message
+        self._update_local_message_status(message.msg_id, ChatMessageStatus.SEND_FAILED)
+        message.status = ChatMessageStatus.SEND_FAILED
+        self._notify_message_status_updated(message.msg_id, ChatMessageStatus.SEND_FAILED)
+        return message
+
+    def _handle_server_refused_ack(
+        self,
+        username: str,
+        message: ChatMessageEnvelope,
+        server_refused_ack: ServerRefusedAck,
+    ) -> bool:
+        self._record_new_peer_identity(
+            username,
+            server_refused_ack.peer_identity,
+            trust_if_first_seen=False,
+        )
+        self._update_local_message_status(message.msg_id, ChatMessageStatus.SERVER_REFUSED)
+        message.status = ChatMessageStatus.SERVER_REFUSED
+        self._notify_message_status_updated(message.msg_id, ChatMessageStatus.SERVER_REFUSED)
+        self._notify_peer_identity_state_changed(username)
+        return True
+
     def _handle_incoming_destruct_timer_update(
         self,
         username: str,
@@ -277,6 +368,10 @@ class MessagingService:
         for callback in list(self._incoming_message_rejection_callbacks):
             callback(username, rejection)
 
+    def _notify_peer_identity_state_changed(self, username: str) -> None:
+        for callback in list(self._peer_identity_state_callbacks):
+            callback(username)
+
     # MARK: controller layer callback registration
 
     def subscribe_to_incoming_messages(self, callback: Callable[[str, ChatMessageEnvelope], None]) -> None:
@@ -294,6 +389,10 @@ class MessagingService:
     def subscribe_to_incoming_message_rejections(self, callback: Callable[[str, MessageRejectedEnvelope], None]) -> None:
         if callback not in self._incoming_message_rejection_callbacks:
             self._incoming_message_rejection_callbacks.append(callback)
+
+    def subscribe_to_peer_identity_state_updates(self, callback: Callable[[str], None]) -> None:
+        if callback not in self._peer_identity_state_callbacks:
+            self._peer_identity_state_callbacks.append(callback)
 
     # MARK: helpers
 
@@ -334,6 +433,23 @@ class MessagingService:
             self._logged_in_username,
             msg_id,
             status,
+        )
+
+    def _record_new_peer_identity(
+        self,
+        username: str,
+        peer_identity: PeerIdentitySnapshot | None,
+        *,
+        trust_if_first_seen: bool = True,
+    ) -> None:
+        if peer_identity is None:
+            return
+        self._peer_identity_service.record_new_peer_identity(
+            username,
+            peer_identity.peer_device_id,
+            peer_identity.identity_signing_key,
+            peer_identity.identity_dh_key,
+            trust_if_first_seen=trust_if_first_seen,
         )
 
     def _normalize_username(self, username: str) -> str | None:

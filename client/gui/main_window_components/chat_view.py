@@ -40,8 +40,10 @@ from utils.datetime_utils import DatetimeUtils
 class MessageRowRef:
     row: QWidget
     is_incoming: bool
+    peer_username: str | None = None
     bubble: QLabel | None = None
     status_label: QLabel | None = None
+    notice_row: QWidget | None = None
 
 
 class MainWindowChatView(QWidget):
@@ -121,6 +123,7 @@ class MainWindowChatView(QWidget):
         self._message_request_decline_handler: Callable[[str], None] | None = None
         self._message_request_block_handler: Callable[[str], None] | None = None
         self._try_send_friend_request_handler: Callable[[], None] | None = None
+        self._view_peer_fingerprint_handler: Callable[[str], None] | None = None
 
         root_layout.addWidget(header, 0)
         root_layout.addWidget(self.timeline_scroll, 1)
@@ -186,6 +189,9 @@ class MainWindowChatView(QWidget):
 
     def bind_try_send_friend_request_clicked(self, handler: Callable[[], None]) -> None:
         self._try_send_friend_request_handler = handler
+
+    def bind_view_peer_fingerprint_clicked(self, handler: Callable[[str], None]) -> None:
+        self._view_peer_fingerprint_handler = handler
 
     def set_header(self, title: str) -> None:
         self.header_title.setText(title)
@@ -273,6 +279,9 @@ class MainWindowChatView(QWidget):
     def add_friend_request_cancelled_mark(self) -> None:
         self._add_center_mark("Friend request cancelled", "chatDefaultMark", 6)
 
+    def add_trust_peer_identity_mark(self) -> None:
+        self._add_center_mark("You trusted this person's new identity", "chatAcceptedMark", 6)
+
     def _add_message_request_prompt_widget(self, prompt: QWidget) -> None:
         if self._message_request_prompt_row is not None:
             return
@@ -340,12 +349,14 @@ class MainWindowChatView(QWidget):
         if is_outgoing:
             status_label = QLabel(status)
             status_label.setObjectName(
-                "chatMessageStatusRejected" if msg.status == ChatMessageStatus.REJECTED else "chatMessageStatus"
+                "chatMessageStatusRejected"
+                if ChatMessageStatus.is_refused_status(msg.status)
+                else "chatMessageStatus"
             )
             status_label.setAlignment(Qt.AlignmentFlag.AlignRight)
             if message_id:
                 self._status_labels[message_id] = status_label
-            if msg.status == ChatMessageStatus.REJECTED:
+            if ChatMessageStatus.is_refused_status(msg.status):
                 bubble.setObjectName("chatBubbleOutgoingRejected")
                 bubble.ensurePolished()
 
@@ -365,10 +376,13 @@ class MainWindowChatView(QWidget):
             self._message_rows_by_id[message_id] = MessageRowRef(
                 row=row,
                 is_incoming=not is_outgoing,
+                peer_username=msg.receiver if is_outgoing else msg.sender,
                 bubble=bubble,
                 status_label=status_label if is_outgoing else None,
             )
         self.timeline_layout.addWidget(row)
+        if message_id and msg.status == ChatMessageStatus.SERVER_REFUSED:
+            self._ensure_device_change_notice(message_id)
 
     def update_message_status(self, message_id: str, new_status: ChatMessageStatus) -> None:
         status_label = self._status_labels.get(message_id)
@@ -378,12 +392,17 @@ class MainWindowChatView(QWidget):
         if row_ref is None or row_ref.is_incoming or row_ref.bubble is None:
             return
         self._apply_outgoing_message_status_style(row_ref.bubble, row_ref.status_label, new_status)
+        if new_status == ChatMessageStatus.SERVER_REFUSED:
+            self._ensure_device_change_notice(message_id)
+        else:
+            self._remove_notice_row(row_ref)
 
     def remove_message(self, message_id: str) -> None:
         row_ref = self._message_rows_by_id.pop(message_id, None)
         self._status_labels.pop(message_id, None)
         if row_ref is None:
             return
+        self._remove_notice_row(row_ref)
         self.timeline_layout.removeWidget(row_ref.row)
         row_ref.row.deleteLater()
 
@@ -451,12 +470,12 @@ class MainWindowChatView(QWidget):
     ) -> None:
         self._repolish_widget_object_name(
             bubble,
-            "chatBubbleOutgoingRejected" if status == ChatMessageStatus.REJECTED else "chatBubbleOutgoing",
+            "chatBubbleOutgoingRejected" if ChatMessageStatus.is_refused_status(status) else "chatBubbleOutgoing",
         )
         if status_label is not None:
             self._repolish_widget_object_name(
                 status_label,
-                "chatMessageStatusRejected" if status == ChatMessageStatus.REJECTED else "chatMessageStatus",
+                "chatMessageStatusRejected" if ChatMessageStatus.is_refused_status(status) else "chatMessageStatus",
             )
 
     @staticmethod
@@ -474,3 +493,50 @@ class MainWindowChatView(QWidget):
     def _handle_try_send_friend_request_clicked(self) -> None:
         if self._try_send_friend_request_handler is not None:
             self._try_send_friend_request_handler()
+
+    def _ensure_device_change_notice(self, message_id: str) -> None:
+        row_ref = self._message_rows_by_id.get(message_id)
+        if row_ref is None or row_ref.notice_row is not None or not row_ref.peer_username:
+            return
+
+        mark_label = QLabel(
+            "Peer identity has changed. Please "
+            f"<a href=\"view-peer-fingerprint:{html.escape(row_ref.peer_username)}\">view the new fingerprint</a>."
+        )
+        mark_label.setObjectName("chatRejectedMark")
+        mark_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        mark_label.setTextFormat(Qt.TextFormat.RichText)
+        mark_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        mark_label.setOpenExternalLinks(False)
+        mark_label.linkActivated.connect(self._handle_view_peer_fingerprint_clicked)
+
+        notice_row = QWidget()
+        notice_row.setObjectName("chatRow")
+        notice_layout = QHBoxLayout()
+        notice_layout.setContentsMargins(0, 2, 0, 6)
+        notice_layout.setSpacing(0)
+        notice_row.setLayout(notice_layout)
+        notice_layout.addStretch(1)
+        notice_layout.addWidget(mark_label, 0)
+        notice_layout.addStretch(1)
+
+        insert_index = self.timeline_layout.indexOf(row_ref.row) + 1
+        self.timeline_layout.insertWidget(insert_index, notice_row)
+        row_ref.notice_row = notice_row
+
+    def _remove_notice_row(self, row_ref: MessageRowRef) -> None:
+        if row_ref.notice_row is None:
+            return
+        self.timeline_layout.removeWidget(row_ref.notice_row)
+        row_ref.notice_row.deleteLater()
+        row_ref.notice_row = None
+
+    def _handle_view_peer_fingerprint_clicked(self, link: str) -> None:
+        if self._view_peer_fingerprint_handler is None:
+            return
+        prefix = "view-peer-fingerprint:"
+        if not link.startswith(prefix):
+            return
+        peer_username = link.removeprefix(prefix).strip()
+        if peer_username:
+            self._view_peer_fingerprint_handler(peer_username)

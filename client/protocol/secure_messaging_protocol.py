@@ -36,6 +36,7 @@ from protocol.messaging_packet_protocol import MessagePacket, MessageWithX3DHIni
 from protocol.x3dh_protocol import X3DHOutboundSession, X3DHProtocol
 from storage.access_token_store import AccessTokenStore
 from storage.identity_key_store import IdentityKeyStore
+from storage.peer_identity_store import PeerIdentityStore
 from storage.prekey_store import PreKeyStore
 from storage.ratchet_state_store import RatchetStateStore
 from storage.session_key_store import SessionKeyStore
@@ -57,6 +58,7 @@ class SecureMessagingProtocol:
         session_key_store: SessionKeyStore | None = None,
         access_token_store: AccessTokenStore | None = None,
         ratchet_store: RatchetStateStore | None = None,
+        peer_identity_store: PeerIdentityStore | None = None,
     ) -> None:
         self._logged_in_username = logged_in_username
         self._envelope_protocol = envelope_protocol or EnvelopeProtocol()
@@ -65,6 +67,7 @@ class SecureMessagingProtocol:
         self._identity_store = identity_store or IdentityKeyStore()
         self._session_key_store = session_key_store or SessionKeyStore()
         self._ratchet_store = ratchet_store or RatchetStateStore()
+        self._peer_identity_store = peer_identity_store or PeerIdentityStore()
         self._x3dh_protocol = x3dh_protocol or X3DHProtocol(
             logged_in_username=logged_in_username,
             devices_api=devices_api or DevicesAPI(),
@@ -72,6 +75,7 @@ class SecureMessagingProtocol:
             prekey_store=prekey_store or PreKeyStore(),
             session_key_store=self._session_key_store,
             access_token_store=access_token_store or AccessTokenStore(),
+            peer_identity_store=self._peer_identity_store,
         )
         self._ciphers: dict[str, DoubleRatchetCipher] = {}
         self._peer_locks: defaultdict[str, threading.Lock] = defaultdict(threading.Lock)
@@ -82,17 +86,22 @@ class SecureMessagingProtocol:
 
     def send_envelope(self, username: str, envelope: BaseEnvelope) -> SendPacketResult:
         raw_envelope = self._envelope_protocol.serialize_envelope(envelope)
-        session = self._x3dh_protocol.ensure_outbound_session(username)
-        with self._peer_locks[username]:
-            cipher = self._get_or_create_cipher_for_send(username, session)
-            sealed = cipher.encrypt(raw_envelope)
-            packet = self._serialize_packet(session, sealed)
-            result = self._api.send_packet_to_contact(username, packet)
-            if result.submitted:
-                self._persist_cipher(username, cipher)
-            else:
-                self._ciphers.pop(username, None)
-        return result
+        try:
+            session = self._x3dh_protocol.ensure_outbound_session(username)
+            with self._peer_locks[username]:
+                cipher = self._get_or_create_cipher_for_send(username, session)
+                sealed = cipher.encrypt(raw_envelope)
+                packet = self._serialize_packet(session, sealed)
+                result = self._api.send_packet_to_contact(username, packet)
+                if result.submitted:
+                    self._persist_cipher(username, cipher)
+                else:
+                    self._ciphers.pop(username, None)
+            return result
+        except Exception as exc:
+            logger.warning("Failed to send envelope to %s: %s", username, exc)
+            self._ciphers.pop(username, None)
+            return SendPacketResult(submitted=False)
 
     def start_receiving_from_server(self) -> None:
         self._api.start_receiving_from_server()
@@ -103,6 +112,20 @@ class SecureMessagingProtocol:
     def subscribe_to_incoming_envelopes(self, callback: Callable[[str, BaseEnvelope], None]) -> None:
         if callback not in self._incoming_envelope_callbacks:
             self._incoming_envelope_callbacks.append(callback)
+
+    def rebuild_session(self, username: str) -> bool:
+        self.reset_peer_session(username)
+        try:
+            self._x3dh_protocol.ensure_outbound_session(username)
+            return True
+        except Exception as exc:
+            logger.warning("Failed to rebuild outbound session for %s: %s", username, exc)
+            return False
+
+    def reset_peer_session(self, username: str) -> None:
+        self._ciphers.pop(username, None)
+        self._ratchet_store.delete(self._logged_in_username, username)
+        self._x3dh_protocol.reset_peer_session(username)
 
     # ── Receive path ────────────────────────────────────────────────
 
@@ -162,6 +185,8 @@ class SecureMessagingProtocol:
         if cipher is not None:
             return cipher
         # No ratchet state → initialize as initiator from X3DH
+        if session.peer_spk_pub is None or session.peer_ik_pub is None:
+            raise ValueError("Missing peer ratchet initialization metadata")
         ik_local = self._require_identity().dh_pub
         ik_remote = session.peer_ik_pub
         state = ratchet_init_alice(session.shared_key, session.peer_spk_pub)

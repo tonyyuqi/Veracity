@@ -16,6 +16,7 @@ from models.envelope import (
     FriendRequestEnvelope,
     MessageRejectedEnvelope,
     StorageRequiredEnvelope,
+    TrustPeerIdentityEnvelope,
 )
 from models.message_destruct_timer_option import MessageDestructTimerOption
 from storage.database_types import StorageRequiredEnvelopeTimelineRow
@@ -205,6 +206,21 @@ class MessageRejectedEnvelopeCodec(EnvelopeCodec[MessageRejectedEnvelope]):
         )
 
 
+class TrustPeerIdentityEnvelopeCodec(EnvelopeCodec[TrustPeerIdentityEnvelope]):
+    envelope_type = EnvelopeType.TRUST_PEER_IDENTITY
+    envelope_class = TrustPeerIdentityEnvelope
+
+    def to_payload(self, envelope: TrustPeerIdentityEnvelope) -> dict[str, Any]:
+        return {}
+
+    def from_row(self, row: StorageRequiredEnvelopeTimelineRow, payload: dict[str, Any]) -> TrustPeerIdentityEnvelope:
+        return TrustPeerIdentityEnvelope(
+            sender=row.sender,
+            receiver=row.receiver,
+            sent_at=row.sent_at,
+        )
+
+
 class EnvelopeCodecRegistry:
     def __init__(self) -> None:
         self._codecs_by_type: dict[EnvelopeType, EnvelopeCodec[Any]] = {}
@@ -236,4 +252,5 @@ def build_default_envelope_codec_registry() -> EnvelopeCodecRegistry:
     registry.register(DeclineFriendRequestEnvelopeCodec())
     registry.register(CancelFriendRequestEnvelopeCodec())
     registry.register(MessageRejectedEnvelopeCodec())
+    registry.register(TrustPeerIdentityEnvelopeCodec())
     return registry

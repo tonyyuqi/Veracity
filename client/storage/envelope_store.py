@@ -270,6 +270,7 @@ class EnvelopeStore:
             timeline_row.status = status.value
         return True
 
+
     def mark_incoming_messages_as_read(
         self,
         logged_in_username: str,
