@@ -106,9 +106,10 @@ class ContactsController:
     def _refresh_contact_and_friend_request_list(self) -> None:
         if self.main_window is None:
             return
-        pending_friend_request_usernames = self.friend_request_service.get_pending_friend_requests_usernames()
+        pending_friend_request_usernames = set(self.friend_request_service.get_pending_friend_requests_usernames())
         contact_usernames = set(self.contacts_service.get_contact_usernames())
         blocked_contact_usernames = self.blocking_service.all_blocked_usernames()
+        pending_friend_request_usernames.difference_update(blocked_contact_usernames)
         contact_usernames.difference_update(blocked_contact_usernames)
         self.main_window.set_contact_related_list(
             sorted(pending_friend_request_usernames),
