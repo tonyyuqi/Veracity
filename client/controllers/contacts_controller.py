@@ -75,6 +75,9 @@ class ContactsController:
                 self._show_empty_detail()
                 return
             if pending_state == PendingPeerRelationshipState.RECEIVED:
+                self._friend_request_receiver_detail.set_decline_removes_contact(
+                    self.contacts_service.is_contact(value),
+                )
                 self._friend_request_receiver_detail.set_username(value)
                 self.main_window.set_contact_related_detail_view(self._friend_request_receiver_detail)
                 return

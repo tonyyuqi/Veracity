@@ -68,6 +68,8 @@ class MainWindowMessageRequestPromptReceiverSideWidget(MainWindowMessageRequestP
         "This may happen because you recently removed this user, "
         "or because they removed you and are now trying to add you back."
     )
+    _DECLINE_TEXT = "Decline"
+    _DECLINE_AND_DELETE_CONTACT_TEXT = "Decline and Delete Contact"
 
     def __init__(self, parent: QWidget | None = None) -> None:
         self._accept_handler: Callable[[str], None] | None = None
@@ -84,7 +86,7 @@ class MainWindowMessageRequestPromptReceiverSideWidget(MainWindowMessageRequestP
         self._accept_button.setObjectName("friendRequestAcceptButton")
         self._accept_button.clicked.connect(self._handle_accept_clicked)
 
-        self._decline_button = QPushButton("Decline and Delete Contact")
+        self._decline_button = QPushButton(self._DECLINE_TEXT)
         self._decline_button.setObjectName("friendRequestDeclineButton")
         self._decline_button.clicked.connect(self._handle_decline_clicked)
 
@@ -104,6 +106,11 @@ class MainWindowMessageRequestPromptReceiverSideWidget(MainWindowMessageRequestP
 
     def bind_block_clicked(self, handler: Callable[[str], None]) -> None:
         self._block_handler = handler
+
+    def set_decline_removes_contact(self, decline_removes_contact: bool) -> None:
+        self._decline_button.setText(
+            self._DECLINE_AND_DELETE_CONTACT_TEXT if decline_removes_contact else self._DECLINE_TEXT
+        )
 
     def _handle_accept_clicked(self) -> None:
         if self._accept_handler is not None and self._username:

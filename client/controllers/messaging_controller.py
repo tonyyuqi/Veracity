@@ -657,7 +657,10 @@ class MessagingController(QObject):
         selected_username = self._selected_contact_username
         pending_state = self.friend_request_service.get_pending_message_request_state(selected_username)
         if pending_state == PendingPeerRelationshipState.RECEIVED:
-            self.chat_view.add_message_request_receiver_side_prompt(selected_username)
+            self.chat_view.add_message_request_receiver_side_prompt(
+                selected_username,
+                decline_removes_contact=self.contacts_service.is_contact(selected_username),
+            )
         elif pending_state == PendingPeerRelationshipState.SENT:
             self.chat_view.add_message_request_sender_side_prompt(selected_username)
         else:

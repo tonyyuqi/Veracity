@@ -289,9 +289,10 @@ class MainWindowChatView(QWidget):
         self.timeline_layout.addWidget(row)
         self._message_request_prompt_row = row
 
-    def add_message_request_receiver_side_prompt(self, username: str) -> None:
+    def add_message_request_receiver_side_prompt(self, username: str, *, decline_removes_contact: bool) -> None:
         prompt = MainWindowMessageRequestPromptReceiverSideWidget()
         prompt.set_username(username)
+        prompt.set_decline_removes_contact(decline_removes_contact)
         if self._message_request_accept_handler is not None:
             prompt.bind_accept_clicked(self._message_request_accept_handler)
         if self._message_request_decline_handler is not None:
