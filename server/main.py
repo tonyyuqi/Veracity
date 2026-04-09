@@ -10,6 +10,7 @@ from errors import register_exception_handlers
 from routes.auth import router as auth_router
 from routes.devices import router as devices_router
 from routes.packets import router as packets_router
+from routes.users import router as users_router
 from services.queue import purge_all_expired
 
 # Configure root logger — all modules inherit this level.
@@ -52,6 +53,7 @@ register_exception_handlers(app)
 app.include_router(auth_router)
 app.include_router(devices_router)
 app.include_router(packets_router)
+app.include_router(users_router)
 
 
 if __name__ == "__main__":
