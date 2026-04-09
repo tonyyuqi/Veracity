@@ -16,8 +16,8 @@ from models.pending_peer_relationship_state import PendingPeerRelationshipState
 from protocol.messaging_protocol import MessagingProtocol
 from services.blocking_service import BlockingService
 from services.contacts_service import ContactsService
+from services.envelope_service import EnvelopeService
 from services.recent_contact_service import RecentContactService
-from storage.envelope_store import EnvelopeStore
 from storage.pending_peer_relationship_store import PendingPeerRelationshipStore
 
 
@@ -40,14 +40,14 @@ class FriendRequestService:
         messaging_protocol: MessagingProtocol | None = None,
         blocking_service: BlockingService | None = None,
         contacts_service: ContactsService | None = None,
-        envelope_store: EnvelopeStore | None = None,
+        envelope_service: EnvelopeService | None = None,
         pending_peer_relationship_store: PendingPeerRelationshipStore | None = None,
         recent_contact_service: RecentContactService | None = None,
     ) -> None:
         self._logged_in_username = logged_in_username
         self._messaging_protocol = messaging_protocol or MessagingProtocol(logged_in_username)
         self._blocking_service = blocking_service or BlockingService(logged_in_username=logged_in_username)
-        self._envelope_store = envelope_store or EnvelopeStore()
+        self._envelope_service = envelope_service or EnvelopeService()
         self._pending_peer_relationship_store = pending_peer_relationship_store or PendingPeerRelationshipStore()
         self._contacts_service = contacts_service or ContactsService(
             logged_in_username=logged_in_username,
@@ -138,7 +138,7 @@ class FriendRequestService:
             self._logged_in_username,
             normalized_username,
         )
-        self._envelope_store.save_envelope(self._logged_in_username, acceptance)
+        self._envelope_service.save_envelope(self._logged_in_username, acceptance)
         self._notify_pending_peer_relationship_state_updated(normalized_username, None)
         self._messaging_protocol.send_accept_friend_request(normalized_username, acceptance)
         return True
@@ -171,7 +171,7 @@ class FriendRequestService:
         if was_contact:
             self._contacts_service.remove_contact(normalized_username)
         if decline is not None:
-            self._envelope_store.save_envelope(self._logged_in_username, decline)
+            self._envelope_service.save_envelope(self._logged_in_username, decline)
         self._notify_pending_peer_relationship_state_updated(normalized_username, None)
         if decline is not None:
             self._messaging_protocol.send_decline_friend_request(normalized_username, decline)
@@ -201,7 +201,7 @@ class FriendRequestService:
         )
         if not cleared:
             return False
-        self._envelope_store.save_envelope(self._logged_in_username, cancel)
+        self._envelope_service.save_envelope(self._logged_in_username, cancel)
         self._notify_pending_peer_relationship_state_updated(normalized_username, None)
         self._messaging_protocol.send_cancel_friend_request(normalized_username, cancel)
         return True
@@ -227,7 +227,7 @@ class FriendRequestService:
         submitted = self._messaging_protocol.send_friend_request(normalized_username, request)
         if not submitted:
             return None
-        self._envelope_store.save_envelope(self._logged_in_username, request)
+        self._envelope_service.save_envelope(self._logged_in_username, request)
         self._pending_peer_relationship_store.upsert_pending_relationship(
             self._logged_in_username,
             normalized_username,
@@ -342,7 +342,7 @@ class FriendRequestService:
         self._notify_incoming_cancel_friend_request(normalized_username, cancel)
 
     def _persist_incoming_envelope(self, envelope: StorageRequiredEnvelope) -> None:
-        self._envelope_store.save_envelope(self._logged_in_username, envelope)
+        self._envelope_service.save_envelope(self._logged_in_username, envelope)
 
     def _add_recent_contact_if_missing(self, username: str) -> None:
         self._recent_contact_service.add_recent_contact_if_missing(username)

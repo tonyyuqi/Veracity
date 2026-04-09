@@ -43,8 +43,8 @@ from models.message_destruct_timer_option import MessageDestructTimerOption
 from protocol.messaging_protocol import MessagingProtocol
 from services.blocking_service import BlockingService
 from services.contacts_service import ContactsService
+from services.envelope_service import EnvelopeService, StorageRequiredEnvelopeEntryPage
 from services.recent_contact_service import RecentContactService
-from storage.envelope_store import EnvelopeStore, StorageRequiredEnvelopeEntryPage
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,13 +67,13 @@ class MessagingService:
         messaging_protocol: MessagingProtocol | None = None,
         blocking_service: BlockingService | None = None,
         contacts_service: ContactsService | None = None,
-        envelope_store: EnvelopeStore | None = None,
+        envelope_service: EnvelopeService | None = None,
         recent_contact_service: RecentContactService | None = None,
     ) -> None:
         self._logged_in_username = logged_in_username
         self._messaging_protocol = messaging_protocol or MessagingProtocol(logged_in_username)
         self._blocking_service = blocking_service or BlockingService(logged_in_username=logged_in_username)
-        self._envelope_store = envelope_store or EnvelopeStore()
+        self._envelope_service = envelope_service or EnvelopeService()
         self._contacts_service = contacts_service or ContactsService(
             logged_in_username=logged_in_username,
             protocol=self._messaging_protocol,
@@ -94,7 +94,7 @@ class MessagingService:
     def get_contacts_unread_counts(self, contact_usernames: list[str]) -> dict[str, int]:
         if not contact_usernames:
             return {}
-        return self._envelope_store.get_contacts_unread_counts(self._logged_in_username, contact_usernames)
+        return self._envelope_service.get_contacts_unread_counts(self._logged_in_username, contact_usernames)
 
     def can_send_message(self, message_text: str) -> bool:
         return bool(message_text) and not message_text.isspace()
@@ -131,7 +131,7 @@ class MessagingService:
             return ChatHistoryPage(messages=[], has_more=False, next_before_timeline_id=None)
         page_size = limit if limit is not None else Configs.CHAT_PAGE_SIZE
 
-        page: StorageRequiredEnvelopeEntryPage = self._envelope_store.get_chat_page(
+        page: StorageRequiredEnvelopeEntryPage = self._envelope_service.get_chat_page(
             owner_username,
             normalized_username,
             limit=page_size,
@@ -146,7 +146,7 @@ class MessagingService:
     def get_self_destruct_timer_option_for_contact(self, username: str) -> MessageDestructTimerOption:
         if not username:
             return MessageDestructTimerOption.OFF
-        return self._envelope_store.get_latest_destruct_timer_option(self._logged_in_username, username)
+        return self._envelope_service.get_latest_destruct_timer_option(self._logged_in_username, username)
 
     # MARK: controller layer command interfaces
 
@@ -206,7 +206,7 @@ class MessagingService:
             sent_at=datetime.now(),
             new_timer=selected_option,
         )
-        self._envelope_store.save_envelope(self._logged_in_username, timer_update)
+        self._envelope_service.save_envelope(self._logged_in_username, timer_update)
         self._notify_destruct_timer_updated(normalized_username, timer_update)
 
         if normalized_username == self._logged_in_username:
@@ -224,7 +224,7 @@ class MessagingService:
         if not normalized_username:
             return []
 
-        updated_message_ids = self._envelope_store.mark_incoming_messages_as_read(
+        updated_message_ids = self._envelope_service.mark_incoming_messages_as_read(
             self._logged_in_username,
             normalized_username,
             visible_message_ids,
@@ -265,7 +265,11 @@ class MessagingService:
         self._notify_destruct_timer_updated(normalized_username, timer_update)
 
     def _handle_incoming_read_ack(self, _username: str, read_ack: ReadAckEnvelope) -> None:
-        if self._envelope_store.update_chat_message_status(self._logged_in_username, read_ack.msg_id, ChatMessageStatus.READ):
+        if self._envelope_service.update_chat_message_status(
+            self._logged_in_username,
+            read_ack.msg_id,
+            ChatMessageStatus.READ,
+        ):
             self._notify_message_status_updated(read_ack.msg_id, ChatMessageStatus.READ)
 
     def _handle_incoming_message_rejected(self, username: str, rejection: MessageRejectedEnvelope) -> None:
@@ -273,7 +277,7 @@ class MessagingService:
         if normalized_username is None:
             return
         self._persist_incoming_envelope(rejection)
-        self._envelope_store.update_chat_message_status(
+        self._envelope_service.update_chat_message_status(
             self._logged_in_username,
             rejection.rejected_msg_id,
             ChatMessageStatus.REJECTED,
@@ -320,10 +324,10 @@ class MessagingService:
     # MARK: helpers
 
     def _persist_incoming_envelope(self, envelope: StorageRequiredEnvelope) -> None:
-        self._envelope_store.save_envelope(self._logged_in_username, envelope)
+        self._envelope_service.save_envelope(self._logged_in_username, envelope)
 
     def _save_local_outgoing_message(self, contact_username: str, message: ChatMessageEnvelope) -> None:
-        self._envelope_store.save_envelope(self._logged_in_username, message)
+        self._envelope_service.save_envelope(self._logged_in_username, message)
 
     def _add_recent_contact_if_missing(self, username: str) -> None:
         self._recent_contact_service.add_recent_contact_if_missing(username)
