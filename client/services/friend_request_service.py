@@ -274,10 +274,14 @@ class FriendRequestService:
         if normalized_username is None:
             return
         if self._blocking_service.is_blocked(normalized_username):
-            self._send_friend_request_decline(normalized_username, request.request_id)
             return
-        if not self._should_store_incoming_friend_request(normalized_username):
-            self._send_friend_request_decline(normalized_username, request.request_id)
+        if (
+            normalized_username == self._logged_in_username
+            or self._pending_peer_relationship_store.get_pending_state(
+                self._logged_in_username,
+                normalized_username,
+            ) is not None  # has pending state
+        ):
             return
         self._persist_incoming_envelope(request)
         self._add_recent_contact_if_missing(normalized_username)
@@ -347,36 +351,12 @@ class FriendRequestService:
     def _add_recent_contact_if_missing(self, username: str) -> None:
         self._recent_contact_service.add_recent_contact_if_missing(username)
 
-    def _send_friend_request_decline(self, username: str, request_id: str) -> None:
-        if not request_id:
-            return
-        self._messaging_protocol.send_decline_friend_request(
-            username,
-            DeclineFriendRequestEnvelope(
-                sender=self._logged_in_username,
-                receiver=username,
-                sent_at=datetime.now(),
-                request_id=request_id,
-            ),
-        )
-
     def _normalize_username(self, username: str) -> str | None:
         normalized_username = username.strip()
         return normalized_username or None
 
     def _is_contact(self, username: str) -> bool:
         return self._contacts_service.is_contact(username)
-
-    def _should_store_incoming_friend_request(self, username: str) -> bool:
-        if username == self._logged_in_username:
-            return True
-        if self._is_contact(username):
-            return True
-        pending_state = self._pending_peer_relationship_store.get_pending_state(
-            self._logged_in_username,
-            username,
-        )
-        return pending_state is None
 
     def _mark_incoming_friend_request_received(self, username: str, request_id: str) -> None:
         if username == self._logged_in_username:
