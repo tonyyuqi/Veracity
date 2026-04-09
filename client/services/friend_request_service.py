@@ -101,6 +101,8 @@ class FriendRequestService:
         normalized_username = contact_username.strip()
         if not normalized_username:
             return FriendRequestInitiationPermission(False)
+        if self._blocking_service.is_blocked(normalized_username):
+            return FriendRequestInitiationPermission(False, "You cannot send friend requests to blocked users.")
         pending_state = self._pending_peer_relationship_store.get_pending_state(
             self._logged_in_username,
             normalized_username,
