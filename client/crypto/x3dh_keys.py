@@ -1,8 +1,9 @@
 """
-X3DH key generation and prekey bundle signing/verification.
+X3DH key generation plus device-session signature helpers.
 
-Provides Ed25519/X25519 keypair generation and Ed25519 bundle signatures
-compatible with the server's bundle.py protocol format.
+Provides Ed25519/X25519 keypair generation and Ed25519 signatures for:
+- prekey bundles (`PV-BUNDLE-SIG`)
+- session-to-device binding (`PV-SESSION-BIND`)
 
 All public functions accept and return raw bytes (32-byte keys, 64-byte
 signatures). Protocol-level encoding (base64 in the signed message) is
@@ -22,6 +23,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
 _SIG_CONTEXT = "PV-BUNDLE-SIG"
+_SESSION_BIND_CONTEXT = "PV-SESSION-BIND"
 _UTC_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 
@@ -100,6 +102,19 @@ def verify_prekey_bundle(
         return False
 
 
+def sign_session_bind(
+    *,
+    signing_private_key: bytes,
+    session_id: str,
+    username: str,
+    device_id: str,
+) -> bytes:
+    """Create an Ed25519 signature authorizing a session-to-device bind."""
+    message = _encode_session_bind_message(session_id, username, device_id)
+    private_key = Ed25519PrivateKey.from_private_bytes(signing_private_key)
+    return private_key.sign(message)
+
+
 def _encode_bundle_message(
     username: str,
     identity_dh_pub: bytes,
@@ -122,5 +137,19 @@ def _encode_bundle_message(
         signed_prekey_id,
         base64.b64encode(signed_prekey_pub).decode("ascii"),
         exp_utc.strftime(_UTC_FORMAT),
+    )
+    return "\0".join(parts).encode("utf-8")
+
+
+def _encode_session_bind_message(
+    session_id: str,
+    username: str,
+    device_id: str,
+) -> bytes:
+    parts = (
+        _SESSION_BIND_CONTEXT,
+        session_id,
+        username,
+        device_id,
     )
     return "\0".join(parts).encode("utf-8")

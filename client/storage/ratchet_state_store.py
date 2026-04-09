@@ -90,6 +90,10 @@ class RatchetStateStore:
             session.delete(row)
             return True
 
+    def clear_all_for_user(self, username: str) -> None:
+        with self._db.session() as session:
+            session.query(RatchetStateRow).filter_by(username=username).delete()
+
     def exists(self, username: str, peer_username: str) -> bool:
         with self._db.session() as session:
             return session.get(RatchetStateRow, (username, peer_username)) is not None

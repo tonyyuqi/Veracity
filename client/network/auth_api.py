@@ -18,12 +18,15 @@ class LoginResponseData(TypedDict):
     expires_at: str
     user_id: str
     username: str
+    session_id: str
+    device_id: str | None
 
 
 class SessionResponseData(TypedDict):
     user_id: str
     username: str
     session_id: str
+    device_id: str | None
 
 
 @dataclass(frozen=True)
@@ -81,20 +84,27 @@ class AuthAPI(BaseAPI):
         except error.HTTPError as http_error:
             response_body = http_error.read().decode("utf-8")
             detail = HttpErrorParser.extract_detail(response_body)
-            if http_error.code == 400:
-                return LoginAPIResult(False, "Bad request.")
-            elif http_error.code == 401:
-                return LoginAPIResult(False, "Invalid username, password or OTP.")
-            elif http_error.code == 422:
-                return LoginAPIResult(False, f"Invalid login request with validation errors:\n\n{detail or 'Validation failed.'}")
-            elif http_error.code == 429:
-                return LoginAPIResult(False, "Too many login attempts. Please try again later.")
-            elif http_error.code == 500:
-                return LoginAPIResult(False, "Server internal error (500). Please try again later.")
-            elif 500 <= http_error.code < 600:
-                return LoginAPIResult(False, f"Server error ({http_error.code}). Please try again later.")
-            else:
-                return LoginAPIResult(False, f"Login failed ({http_error.code}): {detail or 'Request failed with unknown error.'}")
+            match http_error.code:
+                case 400:
+                    return LoginAPIResult(False, "Bad request.")
+                case 401:
+                    return LoginAPIResult(False, "Invalid username, password or OTP.")
+                case 422:
+                    return LoginAPIResult(
+                        False,
+                        f"Invalid login request with validation errors:\n\n{detail or 'Validation failed.'}",
+                    )
+                case 429:
+                    return LoginAPIResult(False, "Too many login attempts. Please try again later.")
+                case 500:
+                    return LoginAPIResult(False, "Server internal error (500). Please try again later.")
+                case code if 500 <= code < 600:
+                    return LoginAPIResult(False, f"Server error ({code}). Please try again later.")
+                case code:
+                    return LoginAPIResult(
+                        False,
+                        f"Login failed ({code}): {detail or 'Request failed with unknown error.'}",
+                    )
         except (error.URLError, TimeoutError):
             return LoginAPIResult(False, "Cannot connect to server.")
         except json.JSONDecodeError:
@@ -122,20 +132,27 @@ class AuthAPI(BaseAPI):
         except error.HTTPError as http_error:
             response_body = http_error.read().decode("utf-8")
             detail = HttpErrorParser.extract_detail(response_body)
-            if http_error.code == 400:
-                return RegisterAPIResult(False, "Bad request.")
-            elif http_error.code == 409:
-                return RegisterAPIResult(False, "Username already taken.")
-            elif http_error.code == 422:
-                return RegisterAPIResult(False, f"Invalid registration request with validation errors:\n\n{detail or 'Validation failed.'}")
-            elif http_error.code == 429:
-                return RegisterAPIResult(False, "Too many registration attempts. Please try again later.")
-            elif http_error.code == 500:
-                return RegisterAPIResult(False, "Server internal error (500). Please try again later.")
-            elif 500 <= http_error.code < 600:
-                return RegisterAPIResult(False, f"Server error ({http_error.code}). Please try again later.")
-            else:
-                return RegisterAPIResult(False, f"Register failed ({http_error.code}): {detail or 'Request failed with unknown error.'}")
+            match http_error.code:
+                case 400:
+                    return RegisterAPIResult(False, "Bad request.")
+                case 409:
+                    return RegisterAPIResult(False, "Username already taken.")
+                case 422:
+                    return RegisterAPIResult(
+                        False,
+                        f"Invalid registration request with validation errors:\n\n{detail or 'Validation failed.'}",
+                    )
+                case 429:
+                    return RegisterAPIResult(False, "Too many registration attempts. Please try again later.")
+                case 500:
+                    return RegisterAPIResult(False, "Server internal error (500). Please try again later.")
+                case code if 500 <= code < 600:
+                    return RegisterAPIResult(False, f"Server error ({code}). Please try again later.")
+                case code:
+                    return RegisterAPIResult(
+                        False,
+                        f"Register failed ({code}): {detail or 'Request failed with unknown error.'}",
+                    )
         except (error.URLError, TimeoutError):
             return RegisterAPIResult(False, "Cannot connect to server.")
         except json.JSONDecodeError:
@@ -154,44 +171,122 @@ class AuthAPI(BaseAPI):
         except error.HTTPError as http_error:
             response_body = http_error.read().decode("utf-8")
             detail = HttpErrorParser.extract_detail(response_body)
-            if http_error.code == 400:
-                return LogoutAPIResult(False, "Bad request.")
-            if http_error.code == 401:
-                return LogoutAPIResult(False, "Session already expired or invalid.")
-            if http_error.code == 500:
-                return LogoutAPIResult(False, "Server internal error (500). Please try again later.")
-            if 500 <= http_error.code < 600:
-                return LogoutAPIResult(False, f"Server error ({http_error.code}). Please try again later.")
-            return LogoutAPIResult(False, f"Logout failed ({http_error.code}): {detail or 'Request failed with unknown error.'}")
+            match http_error.code:
+                case 400:
+                    return LogoutAPIResult(False, "Bad request.")
+                case 401:
+                    return LogoutAPIResult(False, "Session already expired or invalid.")
+                case 500:
+                    return LogoutAPIResult(False, "Server internal error (500). Please try again later.")
+                case code if 500 <= code < 600:
+                    return LogoutAPIResult(False, f"Server error ({code}). Please try again later.")
+                case code:
+                    return LogoutAPIResult(
+                        False,
+                        f"Logout failed ({code}): {detail or 'Request failed with unknown error.'}",
+                    )
         except (error.URLError, TimeoutError):
             return LogoutAPIResult(False, "Cannot connect to server.")
 
     def request_session_from_server(self, access_token: str) -> SessionAPIResult:
-        session_request = request.Request(
-            url=f"{self._base_url}/auth/session",
-            headers={"Authorization": f"Bearer {access_token}"},
+        session_request = self._authorized_request(
+            path="/auth/session",
+            access_token=access_token,
             method="GET",
         )
+        return self._execute_session_request(
+            session_request,
+            success_message="Session is valid.",
+            unexpected_message="Unexpected session response.",
+            bad_request_message="Bad request.",
+            unauthorized_message="Session expired or invalid.",
+            server_error_prefix="Session check failed",
+        )
 
+    def request_bind_session_device(
+        self,
+        access_token: str,
+        device_id: str,
+        bind_signature: str,
+    ) -> SessionAPIResult:
+        payload = json.dumps({
+            "device_id": device_id,
+            "bind_signature": bind_signature,
+        }).encode("utf-8")
+        session_request = request.Request(
+            url=f"{self._base_url}/auth/session/device",
+            data=payload,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {access_token}",
+            },
+            method="PUT",
+        )
+        return self._execute_session_request(
+            session_request,
+            success_message="Device session restored.",
+            unexpected_message="Unexpected device-bind response.",
+            bad_request_message="Bad request.",
+            unauthorized_message="Session expired or invalid.",
+            server_error_prefix="Device bind failed",
+        )
+
+    def _authorized_request(self, path: str, access_token: str, method: str) -> request.Request:
+        return request.Request(
+            url=f"{self._base_url}{path}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            method=method,
+        )
+
+    def _execute_session_request(
+        self,
+        session_request: request.Request,
+        *,
+        success_message: str,
+        unexpected_message: str,
+        bad_request_message: str,
+        unauthorized_message: str,
+        server_error_prefix: str,
+    ) -> SessionAPIResult:
         try:
             with request.urlopen(session_request, timeout=self._timeout_seconds) as response:
                 raw_body = response.read().decode("utf-8")
                 data = json.loads(raw_body) if raw_body else {}
                 if not isinstance(data, dict):
-                    return SessionAPIResult(False, "Unexpected session response.")
-                return SessionAPIResult(True, "Session is valid.", data, status_code=response.status)
+                    return SessionAPIResult(False, unexpected_message)
+                return SessionAPIResult(True, success_message, data, status_code=response.status)
         except error.HTTPError as http_error:
             response_body = http_error.read().decode("utf-8")
             detail = HttpErrorParser.extract_detail(response_body)
-            if http_error.code == 400:
-                return SessionAPIResult(False, "Bad request.", status_code=http_error.code)
-            if http_error.code == 401:
-                return SessionAPIResult(False, "Session expired or invalid.", status_code=http_error.code)
-            if http_error.code == 500:
-                return SessionAPIResult(False, "Server internal error (500). Please try again later.", status_code=http_error.code)
-            if 500 <= http_error.code < 600:
-                return SessionAPIResult(False, f"Server error ({http_error.code}). Please try again later.", status_code=http_error.code)
-            return SessionAPIResult(False, f"Session check failed ({http_error.code}): {detail or 'Request failed with unknown error.'}", status_code=http_error.code)
+            match http_error.code:
+                case 400:
+                    return SessionAPIResult(False, bad_request_message, status_code=http_error.code)
+                case 401:
+                    return SessionAPIResult(False, unauthorized_message, status_code=http_error.code)
+                case 404:
+                    return SessionAPIResult(False, detail or "Resource not found.", status_code=http_error.code)
+                case 409:
+                    return SessionAPIResult(False, detail or "Resource conflict.", status_code=http_error.code)
+                case 422:
+                    return SessionAPIResult(False, detail or "Invalid request data.", status_code=http_error.code)
+                case 500:
+                    return SessionAPIResult(
+                        False,
+                        "Server internal error (500). Please try again later.",
+                        status_code=http_error.code,
+                    )
+                case code if 500 <= code < 600:
+                    return SessionAPIResult(
+                        False,
+                        f"Server error ({code}). Please try again later.",
+                        status_code=code,
+                    )
+                case code:
+                    return SessionAPIResult(
+                        False,
+                        f"{server_error_prefix} ({code}): {detail or 'Request failed with unknown error.'}",
+                        status_code=code,
+                    )
         except (error.URLError, TimeoutError):
             return SessionAPIResult(False, "Cannot connect to server.")
         except json.JSONDecodeError:

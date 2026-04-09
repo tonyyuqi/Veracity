@@ -28,9 +28,16 @@ class AuthController:
         is_restored, restore_message = self.auth_service.restore_session()
         if is_restored:
             logger.info("Startup session restored for user: %s", self.auth_service.logged_in_username)
-            self._open_main_window()
-            return
-        logger.info("Startup session not restored: %s", restore_message)
+            is_device_ready, device_message = self.auth_service.ensure_active_device_session()
+            logger.info("Startup device session ensure result: ready=%s message=%s", is_device_ready, device_message)
+            if is_device_ready:
+                self._open_main_window()
+                return
+            logger.warning("Startup device session ensure failed: %s", device_message)
+            if self.login_window is not None:
+                self.login_window.display_auth_result(False, device_message)
+        else:
+            logger.info("Startup session not restored: %s", restore_message)
         self.login_window.show()
         self.login_window.raise_()
         self.login_window.activateWindow()
@@ -95,10 +102,10 @@ class AuthController:
         self.otp_window.display_auth_result(is_success, message)
         if not is_success:
             return
-        is_prekey_ready, prekey_message = self.auth_service.ensure_device_prekey_bundle_registered()
-        logger.info("Prekey bundle ensure result: ready=%s message=%s", is_prekey_ready, prekey_message)
-        if not is_prekey_ready:
-            self.otp_window.display_auth_result(False, prekey_message)
+        is_device_ready, device_message = self.auth_service.ensure_active_device_session()
+        logger.info("Device session ensure result: ready=%s message=%s", is_device_ready, device_message)
+        if not is_device_ready:
+            self.otp_window.display_auth_result(False, device_message)
             return
         logger.info("Login succeeded for user: %s", self.auth_service.logged_in_username)
         self._pending_username = ""

@@ -80,6 +80,27 @@ class RegisterDeviceTests(unittest.TestCase):
 
 
 class HasLocalPrekeyBundleTests(unittest.TestCase):
+    def test_returns_local_identity_when_identity_and_current_spk_exist(self) -> None:
+        svc, ids, pks, _api = _make_service()
+        ids.get.return_value = _IDENTITY
+        pks.get_current_signed_prekey.return_value = object()
+
+        self.assertEqual(svc.get_local_device_registration("alice"), _IDENTITY)
+
+    def test_returns_none_when_identity_missing(self) -> None:
+        svc, ids, pks, _api = _make_service()
+        ids.get.return_value = None
+
+        self.assertIsNone(svc.get_local_device_registration("alice"))
+        pks.get_current_signed_prekey.assert_not_called()
+
+    def test_returns_none_when_current_spk_missing(self) -> None:
+        svc, ids, pks, _api = _make_service()
+        ids.get.return_value = _IDENTITY
+        pks.get_current_signed_prekey.return_value = None
+
+        self.assertIsNone(svc.get_local_device_registration("alice"))
+
     def test_returns_true_when_identity_and_current_spk_exist(self) -> None:
         svc, ids, pks, _api = _make_service()
         ids.get.return_value = _IDENTITY
@@ -100,6 +121,14 @@ class HasLocalPrekeyBundleTests(unittest.TestCase):
         pks.get_current_signed_prekey.return_value = None
 
         self.assertFalse(svc.has_local_prekey_bundle("alice"))
+
+    def test_clear_local_device_registration_removes_identity_and_prekeys(self) -> None:
+        svc, ids, pks, _api = _make_service()
+
+        svc.clear_local_device_registration("alice")
+
+        ids.delete.assert_called_once_with("alice")
+        pks.clear_all.assert_called_once_with("alice")
 
 
 class RotateSignedPreKeyTests(unittest.TestCase):

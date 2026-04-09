@@ -1,5 +1,5 @@
 """
-X3DH prekey lifecycle: device registration, SPK rotation, OPK replenishment.
+Local device material lifecycle: registration, persistence, rotation, reset.
 
 Orchestrates crypto (x3dh_keys), network (DevicesAPI), and store
 (IdentityKeyStore, PreKeyStore) layers. Holds no crypto, HTTP, or DB logic.
@@ -36,10 +36,19 @@ class PrekeyService:
         self._devices_api = devices_api or DevicesAPI()
 
     def has_local_prekey_bundle(self, username: str) -> bool:
+        return self.get_local_device_registration(username) is not None
+
+    def get_local_device_registration(self, username: str) -> IdentityKeys | None:
         identity = self._identity_store.get(username)
         if identity is None:
-            return False
-        return self._prekey_store.get_current_signed_prekey(username) is not None
+            return None
+        if self._prekey_store.get_current_signed_prekey(username) is None:
+            return None
+        return identity
+
+    def clear_local_device_registration(self, username: str) -> None:
+        self._identity_store.delete(username)
+        self._prekey_store.clear_all(username)
 
     def register_device(
         self, username: str, access_token: str, opk_count: int = _DEFAULT_OPK_COUNT,

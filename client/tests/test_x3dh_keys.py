@@ -10,9 +10,11 @@ if str(CLIENT_ROOT) not in sys.path:
 from crypto.x3dh_keys import (
     generate_ed25519_keypair,
     generate_x25519_keypair,
+    sign_session_bind,
     sign_prekey_bundle,
     verify_prekey_bundle,
     _encode_bundle_message,
+    _encode_session_bind_message,
 )
 
 # ---------------------------------------------------------------------------
@@ -36,6 +38,18 @@ _TV_EXPECTED_MESSAGE = (
 _TV_EXPECTED_SIGNATURE = bytes.fromhex(
     "e0c2b148701e936d64cc39a19bc8bc9db261aee5a4e172ec2970401d17af15a4"
     "8765b5dcfcbeff65e2657269852936329b8877c176e2352daa09f4b08d04d80d"
+)
+_TV_SESSION_ID = "1c60f0c6-88b6-4f2a-b3b5-3d72dce7fe98"
+_TV_DEVICE_ID = "2f0a9b61-38f7-4481-a7cc-4e39a2f50a53"
+_TV_EXPECTED_BIND_MESSAGE = (
+    b"PV-SESSION-BIND\x00"
+    b"1c60f0c6-88b6-4f2a-b3b5-3d72dce7fe98\x00"
+    b"alice\x00"
+    b"2f0a9b61-38f7-4481-a7cc-4e39a2f50a53"
+)
+_TV_EXPECTED_BIND_SIGNATURE = bytes.fromhex(
+    "2278e1aa3f752c5dccaf56bd2d4f10351c14a0897ef01d8330f373d17dd850e5"
+    "148e673970f866d06465a57f5fce144a4b834792c2e887169ef8cc6749f4e10b"
 )
 
 
@@ -153,6 +167,19 @@ class CrossServerInteropTests(unittest.TestCase):
             _TV_SIGNING_PUB, _TV_EXPECTED_SIGNATURE,
             _TV_USERNAME, _TV_DH_PUB, _TV_SPK_ID, _TV_SPK_PUB, _TV_EXPIRES,
         ))
+
+    def test_session_bind_message_encoding_matches_server(self) -> None:
+        message = _encode_session_bind_message(_TV_SESSION_ID, _TV_USERNAME, _TV_DEVICE_ID)
+        self.assertEqual(message, _TV_EXPECTED_BIND_MESSAGE)
+
+    def test_session_bind_signature_matches_server(self) -> None:
+        signature = sign_session_bind(
+            signing_private_key=_TV_SIGNING_PRIV,
+            session_id=_TV_SESSION_ID,
+            username=_TV_USERNAME,
+            device_id=_TV_DEVICE_ID,
+        )
+        self.assertEqual(signature, _TV_EXPECTED_BIND_SIGNATURE)
 
 
 if __name__ == "__main__":

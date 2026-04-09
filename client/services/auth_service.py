@@ -1,4 +1,5 @@
 from network.auth_api import AuthAPI
+from services.device_session_service import DeviceSessionService
 from services.prekey_service import PrekeyService
 from storage.access_token_store import AccessTokenStore
 
@@ -9,10 +10,15 @@ class AuthService:
         api_client: AuthAPI = None,
         token_store: AccessTokenStore | None = None,
         prekey_service: PrekeyService | None = None,
+        device_session_service: DeviceSessionService | None = None,
     ) -> None:
         self.auth_api = api_client or AuthAPI()
         self._token_store = token_store or AccessTokenStore()
-        self._prekey_service = prekey_service or PrekeyService()
+        resolved_prekey_service = prekey_service or PrekeyService()
+        self._device_session_service = device_session_service or DeviceSessionService(
+            auth_api=self.auth_api,
+            prekey_service=resolved_prekey_service,
+        )
         self._logged_in_username = ""
         self._access_token = ""
 
@@ -95,17 +101,13 @@ class AuthService:
         self._token_store.set_last_login_username(resolved_username)
         return True, f"Login success. Welcome, {self._logged_in_username}."
 
-    def ensure_device_prekey_bundle_registered(self) -> tuple[bool, str]:
+    def ensure_active_device_session(self) -> tuple[bool, str]:
         if not self._logged_in_username or not self._access_token:
             return False, "No active session."
-
-        if self._prekey_service.has_local_prekey_bundle(self._logged_in_username):
-            return True, "Device prekey bundle is already registered."
-
-        register_result = self._prekey_service.register_device(self._logged_in_username, self._access_token)
-        if register_result.is_success:
-            return True, "Device prekey bundle registered."
-        return False, f"Failed to register device prekey bundle: {register_result.message}"
+        return self._device_session_service.ensure_active_device_session(
+            self._logged_in_username,
+            self._access_token,
+        )
 
     def register(self, username: str, password: str, confirm_password: str) -> tuple[bool, str, str | None]:
         normalized_username = username.strip()
