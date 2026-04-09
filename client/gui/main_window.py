@@ -130,18 +130,26 @@ class MainWindow(QWidget):
         return container
 
     def set_chat_view(self, chat_view: QWidget) -> None:
+        if self.chat_view is chat_view:
+            return
         if self.chat_view is not None:
             self.chat_view_layout.removeWidget(self.chat_view)
+            self.chat_view.hide()
             self.chat_view.setParent(None)
         self.chat_view = chat_view
         self.chat_view_layout.addWidget(chat_view)
+        self.chat_view.show()
 
     def set_contact_related_detail_view(self, contact_related_detail_view: QWidget) -> None:
+        if self.contact_related_detail_view is contact_related_detail_view:
+            return
         if self.contact_related_detail_view is not None:
             self.contact_related_detail_layout.removeWidget(self.contact_related_detail_view)
+            self.contact_related_detail_view.hide()
             self.contact_related_detail_view.setParent(None)
         self.contact_related_detail_view = contact_related_detail_view
         self.contact_related_detail_layout.addWidget(contact_related_detail_view)
+        self.contact_related_detail_view.show()
 
     def set_recent_chat_list_contacts(
         self,

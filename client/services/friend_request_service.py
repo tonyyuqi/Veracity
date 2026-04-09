@@ -122,6 +122,8 @@ class FriendRequestService:
         normalized_username = contact_username.strip()
         if not normalized_username:
             return False
+        if self.get_pending_message_request_state(normalized_username) != PendingPeerRelationshipState.RECEIVED:
+            return False
         request_id = self._pending_peer_relationship_store.get_active_request_id(
             self._logged_in_username,
             normalized_username,
@@ -147,6 +149,8 @@ class FriendRequestService:
     def decline_message_request(self, contact_username: str) -> bool:
         normalized_username = contact_username.strip()
         if not normalized_username:
+            return False
+        if self.get_pending_message_request_state(normalized_username) != PendingPeerRelationshipState.RECEIVED:
             return False
         was_contact = self._is_contact(normalized_username)
         request_id = self._pending_peer_relationship_store.get_active_request_id(

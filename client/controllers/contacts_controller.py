@@ -7,7 +7,11 @@ from gui.main_window_components.contact_related_list import (
 )
 from gui.main_window_components.blocked_contact_detail import MainWindowBlockedContactDetailWidget
 from gui.main_window_components.contact_detail import MainWindowContactDetailWidget
-from gui.main_window_components.friend_request_detail import MainWindowFriendRequestDetailWidget
+from gui.main_window_components.friend_request_detail import (
+    MainWindowFriendRequestReceiverDetailWidget,
+    MainWindowFriendRequestSenderDetailWidget,
+)
+from models.pending_peer_relationship_state import PendingPeerRelationshipState
 from services.blocking_service import BlockingService
 from services.contacts_service import ContactsService
 from services.friend_request_service import FriendRequestService, PendingPeerRelationshipStateUpdate
@@ -33,10 +37,16 @@ class ContactsController:
         self._empty_contact_related_detail = MainWindowEmptyContactRelatedDetailWidget()
         self._contact_detail = MainWindowContactDetailWidget()
         self._blocked_contact_detail = MainWindowBlockedContactDetailWidget()
-        self._friend_request_detail = MainWindowFriendRequestDetailWidget()
+        self._friend_request_receiver_detail = MainWindowFriendRequestReceiverDetailWidget()
+        self._friend_request_sender_detail = MainWindowFriendRequestSenderDetailWidget()
         self._contact_detail.bind_send_messages_clicked(self._handle_message_clicked)
         self._contact_detail.bind_block_contact_clicked(self._handle_toggle_block_clicked)
         self._blocked_contact_detail.bind_toggle_block_clicked(self._handle_toggle_block_clicked)
+        self._friend_request_receiver_detail.bind_accept_clicked(self._handle_friend_request_accept_clicked)
+        self._friend_request_receiver_detail.bind_decline_clicked(self._handle_friend_request_decline_clicked)
+        self._friend_request_receiver_detail.bind_block_clicked(self._handle_friend_request_block_clicked)
+        self._friend_request_sender_detail.bind_cancel_clicked(self._handle_friend_request_cancel_clicked)
+        self._friend_request_sender_detail.bind_block_clicked(self._handle_friend_request_block_clicked)
         self.blocking_service.subscribe_to_blocking_state_updates(self._handle_blocking_state_updated)
         self.contacts_service.subscribe_to_contact_list_updates(self._handle_contact_list_updated)
         self.friend_request_service.subscribe_to_pending_peer_relationship_state_updates(
@@ -58,8 +68,18 @@ class ContactsController:
         if item_type in {ContactRelatedListItemType.CONTACT, ContactRelatedListItemType.BLOCKED_CONTACT}:
             self._show_contact_detail(value)
         elif item_type == ContactRelatedListItemType.FRIEND_REQUEST:
-            self._friend_request_detail.set_friend_request(value)
-            self.main_window.set_contact_related_detail_view(self._friend_request_detail)
+            pending_state = self.friend_request_service.get_pending_message_request_state(value)
+            if pending_state is None:
+                self._show_empty_detail()
+                return
+            if pending_state == PendingPeerRelationshipState.RECEIVED:
+                self._friend_request_receiver_detail.set_username(value)
+                self.main_window.set_contact_related_detail_view(self._friend_request_receiver_detail)
+                return
+            elif pending_state == PendingPeerRelationshipState.SENT:
+                self._friend_request_sender_detail.set_username(value)
+                self.main_window.set_contact_related_detail_view(self._friend_request_sender_detail)
+                return
 
     def _handle_message_clicked(self, username: str) -> None:
         if not username:
@@ -78,6 +98,39 @@ class ContactsController:
             if not self.main_window.confirm_block_contact(normalized_username):
                 return
             self.blocking_service.block_username(normalized_username)
+
+    def _handle_friend_request_accept_clicked(self, username: str) -> None:
+        normalized_username = username.strip()
+        if not normalized_username:
+            return
+        if not self.friend_request_service.accept_message_request(normalized_username):
+            return
+        self._show_contact_detail(normalized_username)
+
+    def _handle_friend_request_decline_clicked(self, username: str) -> None:
+        normalized_username = username.strip()
+        if not normalized_username:
+            return
+        if not self.friend_request_service.decline_message_request(normalized_username):
+            return
+        self._show_empty_detail()
+
+    def _handle_friend_request_cancel_clicked(self, username: str) -> None:
+        normalized_username = username.strip()
+        if not normalized_username:
+            return
+        if not self.friend_request_service.cancel_message_request(normalized_username):
+            return
+        self._show_empty_detail()
+
+    def _handle_friend_request_block_clicked(self, username: str) -> None:
+        normalized_username = username.strip()
+        if not normalized_username or self.main_window is None:
+            return
+        if not self.main_window.confirm_block_contact(normalized_username):
+            return
+        self.blocking_service.block_username(normalized_username)
+        self._show_contact_detail(normalized_username)
 
     def _show_contact_detail(self, username: str) -> None:
         if self.main_window is None:

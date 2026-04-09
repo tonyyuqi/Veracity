@@ -1,14 +1,23 @@
 from collections.abc import Callable
 
 from PySide6.QtCore import Qt  # pyright: ignore[reportMissingImports]
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget  # pyright: ignore[reportMissingImports]
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QPushButton, QVBoxLayout, QWidget  # pyright: ignore[reportMissingImports]
 
 
-class MainWindowFriendRequestDetailWidget(QWidget):
-    def __init__(self, parent: QWidget | None = None) -> None:
+class _MainWindowFriendRequestDetailBaseWidget(QWidget):
+    def __init__(
+        self,
+        *,
+        title_text: str,
+        subtitle_text: str,
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setObjectName("friendRequestDetailPanel")
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self._username = ""
+        self._title_text = title_text
+        self._subtitle_text = subtitle_text
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -18,37 +27,121 @@ class MainWindowFriendRequestDetailWidget(QWidget):
         layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.setLayout(layout)
 
-        self._request_text_label = QLabel()
-        self._request_text_label.setObjectName("friendRequestDetailText")
-        self._request_text_label.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        self._request_text_label.setWordWrap(True)
-        layout.addWidget(self._request_text_label)
+        self._title_label = QLabel(self._title_text)
+        self._title_label.setObjectName("friendRequestDetailTitle")
+        self._title_label.setAlignment(Qt.AlignmentFlag.AlignLeft)
+        self._title_label.setWordWrap(True)
+        layout.addWidget(self._title_label)
+
+        self._subtitle_label = QLabel(self._subtitle_text)
+        self._subtitle_label.setObjectName("friendRequestDetailText")
+        self._subtitle_label.setAlignment(Qt.AlignmentFlag.AlignLeft)
+        self._subtitle_label.setWordWrap(True)
+        layout.addWidget(self._subtitle_label)
 
         action_layout = QHBoxLayout()
         action_layout.setContentsMargins(0, 6, 0, 0)
         action_layout.setSpacing(8)
-
-        self.accept_button = QPushButton("Accept")
-        self.accept_button.setObjectName("friendRequestAcceptButton")
-        self.decline_button = QPushButton("Decline")
-        self.decline_button.setObjectName("friendRequestDeclineButton")
-        self.block_button = QPushButton("Block")
-        self.block_button.setObjectName("destructiveButton")
-
-        action_layout.addWidget(self.accept_button)
-        action_layout.addWidget(self.decline_button)
-        action_layout.addWidget(self.block_button)
+        self._build_actions(action_layout)
         action_layout.addStretch(1)
         layout.addLayout(action_layout)
 
-    def set_friend_request(self, request_text: str) -> None:
-        self._request_text_label.setText(request_text)
+    def _build_actions(self, layout: QHBoxLayout) -> None:
+        raise NotImplementedError
 
-    def bind_accept_clicked(self, handler: Callable[[], None]) -> None:
-        pass
+    def set_username(self, username: str) -> None:
+        self._username = username.strip()
+        self._subtitle_label.setText(self._subtitle_text.format(username=self._username))
 
-    def bind_decline_clicked(self, handler: Callable[[], None]) -> None:
-        pass
 
-    def bind_block_clicked(self, handler: Callable[[], None]) -> None:
-        pass
+class MainWindowFriendRequestReceiverDetailWidget(_MainWindowFriendRequestDetailBaseWidget):
+    _TITLE_TEXT = "Incoming friend request"
+    _SUBTITLE_TEXT = "@{username} wants to add you as a contact."
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        self._accept_handler: Callable[[str], None] | None = None
+        self._decline_handler: Callable[[str], None] | None = None
+        self._block_handler: Callable[[str], None] | None = None
+        super().__init__(
+            title_text=self._TITLE_TEXT,
+            subtitle_text=self._SUBTITLE_TEXT,
+            parent=parent,
+        )
+
+    def _build_actions(self, layout: QHBoxLayout) -> None:
+        self._accept_button = QPushButton("Accept")
+        self._accept_button.setObjectName("friendRequestAcceptButton")
+        self._accept_button.clicked.connect(self._handle_accept_clicked)
+
+        self._decline_button = QPushButton("Decline")
+        self._decline_button.setObjectName("friendRequestDeclineButton")
+        self._decline_button.clicked.connect(self._handle_decline_clicked)
+
+        self._block_button = QPushButton("Block")
+        self._block_button.setObjectName("destructiveButton")
+        self._block_button.clicked.connect(self._handle_block_clicked)
+
+        layout.addWidget(self._accept_button)
+        layout.addWidget(self._decline_button)
+        layout.addWidget(self._block_button)
+
+    def bind_accept_clicked(self, handler: Callable[[str], None]) -> None:
+        self._accept_handler = handler
+
+    def bind_decline_clicked(self, handler: Callable[[str], None]) -> None:
+        self._decline_handler = handler
+
+    def bind_block_clicked(self, handler: Callable[[str], None]) -> None:
+        self._block_handler = handler
+
+    def _handle_accept_clicked(self) -> None:
+        if self._accept_handler is not None and self._username:
+            self._accept_handler(self._username)
+
+    def _handle_decline_clicked(self) -> None:
+        if self._decline_handler is not None and self._username:
+            self._decline_handler(self._username)
+
+    def _handle_block_clicked(self) -> None:
+        if self._block_handler is not None and self._username:
+            self._block_handler(self._username)
+
+
+class MainWindowFriendRequestSenderDetailWidget(_MainWindowFriendRequestDetailBaseWidget):
+    _TITLE_TEXT = "Friend request sent"
+    _SUBTITLE_TEXT = "You sent a friend request to @{username}."
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        self._cancel_handler: Callable[[str], None] | None = None
+        self._block_handler: Callable[[str], None] | None = None
+        super().__init__(
+            title_text=self._TITLE_TEXT,
+            subtitle_text=self._SUBTITLE_TEXT,
+            parent=parent,
+        )
+
+    def _build_actions(self, layout: QHBoxLayout) -> None:
+        self._cancel_button = QPushButton("Cancel")
+        self._cancel_button.setObjectName("secondaryButton")
+        self._cancel_button.clicked.connect(self._handle_cancel_clicked)
+
+        self._block_button = QPushButton("Block")
+        self._block_button.setObjectName("destructiveButton")
+        self._block_button.clicked.connect(self._handle_block_clicked)
+
+        layout.addWidget(self._cancel_button)
+        layout.addWidget(self._block_button)
+
+    def bind_cancel_clicked(self, handler: Callable[[str], None]) -> None:
+        self._cancel_handler = handler
+
+    def bind_block_clicked(self, handler: Callable[[str], None]) -> None:
+        self._block_handler = handler
+
+    def _handle_cancel_clicked(self) -> None:
+        if self._cancel_handler is not None and self._username:
+            self._cancel_handler(self._username)
+
+    def _handle_block_clicked(self) -> None:
+        if self._block_handler is not None and self._username:
+            self._block_handler(self._username)
