@@ -149,6 +149,31 @@ class MessagingServiceTests(unittest.TestCase):
             envelope_service.save_envelope.assert_called_once()
             self.assertTrue(service.is_contact_identity_trusted("bob"))
 
+    def test_contact_identity_fingerprint_view_uses_last_trusted_identity(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            peer_identity_service = PeerIdentityService(
+                logged_in_username="alice",
+                peer_identity_store=PeerIdentityStore(Database(Path(tmp_dir) / "peer.db")),
+            )
+            peer_identity_service.record_new_peer_identity("bob", "dev-1", b"\x01" * 32, b"\x02" * 32)
+            peer_identity_service.record_new_peer_identity("bob", "dev-2", b"\x03" * 32, b"\x04" * 32, trust_if_first_seen=False)
+
+            service = MessagingService(
+                logged_in_username="alice",
+                messaging_protocol=MagicMock(),
+                blocking_service=MagicMock(),
+                contacts_service=MagicMock(),
+                envelope_service=MagicMock(),
+                recent_contact_service=MagicMock(),
+                peer_identity_service=peer_identity_service,
+            )
+
+            identity_view = service.get_contact_identity_fingerprint_view("bob")
+
+            self.assertIsNotNone(identity_view)
+            assert identity_view is not None
+            self.assertEqual(identity_view.device_id, "dev-1")
+
     def test_set_self_destruct_timer_requires_contact(self) -> None:
         messaging_protocol = MagicMock()
         envelope_service = MagicMock()

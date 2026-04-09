@@ -169,7 +169,7 @@ class MessagingService:
         normalized_username = username.strip()
         if not normalized_username:
             return None
-        peer_identity = self._peer_identity_service.current_peer_identity(normalized_username)
+        peer_identity = self._peer_identity_service.last_trusted_peer_identity(normalized_username)
         if peer_identity is None:
             return None
         return ContactIdentityFingerprintView(

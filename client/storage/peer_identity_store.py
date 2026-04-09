@@ -81,6 +81,22 @@ class PeerIdentityStore:
             )
         return None if row is None else _record_from_row(row)
 
+    def get_last_trusted_peer_identity(self, username: str, peer_username: str) -> PeerIdentityRecord | None:
+        normalized_username = _normalize_non_empty(username, "username")
+        normalized_peer_username = _normalize_non_empty(peer_username, "peer_username")
+        with self._db.session() as session:
+            row = (
+                session.query(PeerIdentityRow)
+                .filter_by(
+                    username=normalized_username,
+                    peer_username=normalized_peer_username,
+                    is_trusted=True,
+                )
+                .order_by(PeerIdentityRow.last_seen_at.desc(), PeerIdentityRow.first_seen_at.desc())
+                .first()
+            )
+        return None if row is None else _record_from_row(row)
+
     def trust_peer_identity(self, username: str, peer_username: str, peer_device_id: str) -> bool:
         normalized_username = _normalize_non_empty(username, "username")
         normalized_peer_username = _normalize_non_empty(peer_username, "peer_username")
