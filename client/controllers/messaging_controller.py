@@ -818,12 +818,13 @@ class MessagingController(QObject):
         if not normalized_username:
             return
 
-        identity_view = self.messaging_service.get_contact_identity_fingerprint_view(normalized_username)
+        identity_view = self.messaging_service.get_latest_contact_identity_fingerprint_view(normalized_username)
         if identity_view is None:
             QMessageBox.warning(
                 self.main_window,
                 "Fingerprint unavailable",
-                "The latest peer fingerprint is not available yet.",
+                "The latest peer fingerprint is not available yet. "
+                "Please send a message first to check if the peer fingerprint has changed.",
             )
             return
 

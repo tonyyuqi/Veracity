@@ -27,9 +27,9 @@ class PeerIdentityStoreTests(unittest.TestCase):
 
             self.assertTrue(first_identity.is_trusted)
             self.assertFalse(second_identity.is_trusted)
-            self.assertEqual(service.current_peer_identity("bob").peer_device_id, "dev-2")
-            self.assertFalse(service.is_current_peer_trusted("bob"))
-            self.assertTrue(service.current_peer_fingerprint("bob"))
+            self.assertEqual(service.latest_peer_identity("bob").peer_device_id, "dev-2")
+            self.assertFalse(service.is_latest_peer_trusted("bob"))
+            self.assertTrue(service.latest_peer_fingerprint("bob"))
 
     def test_last_trusted_peer_identity_keeps_previous_trusted_device(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:

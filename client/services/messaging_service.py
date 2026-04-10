@@ -163,13 +163,26 @@ class MessagingService:
         normalized_username = username.strip()
         if not normalized_username:
             return True
-        return self._peer_identity_service.is_current_peer_trusted(normalized_username)
+        return self._peer_identity_service.is_latest_peer_trusted(normalized_username)
 
     def get_contact_identity_fingerprint_view(self, username: str) -> ContactIdentityFingerprintView | None:
         normalized_username = username.strip()
         if not normalized_username:
             return None
         peer_identity = self._peer_identity_service.last_trusted_peer_identity(normalized_username)
+        if peer_identity is None:
+            return None
+        return ContactIdentityFingerprintView(
+            username=peer_identity.peer_username,
+            device_id=peer_identity.peer_device_id,
+            fingerprint=peer_identity.fingerprint,
+        )
+
+    def get_latest_contact_identity_fingerprint_view(self, username: str) -> ContactIdentityFingerprintView | None:
+        normalized_username = username.strip()
+        if not normalized_username:
+            return None
+        peer_identity = self._peer_identity_service.latest_peer_identity(normalized_username)
         if peer_identity is None:
             return None
         return ContactIdentityFingerprintView(
@@ -221,7 +234,7 @@ class MessagingService:
         if not normalized_username:
             return False, "Peer username is required.", None
 
-        peer_identity = self._peer_identity_service.current_peer_identity(normalized_username)
+        peer_identity = self._peer_identity_service.latest_peer_identity(normalized_username)
         if peer_identity is None:
             return False, "No peer identity is available to trust.", None
         trusted_device_id = peer_identity.peer_device_id
@@ -235,7 +248,7 @@ class MessagingService:
 
         if not self._messaging_protocol.rebuild_session(normalized_username):
             return False, "The new peer identity was accepted, but session rebuild failed.", None
-        refreshed_identity = self._peer_identity_service.current_peer_identity(normalized_username)
+        refreshed_identity = self._peer_identity_service.latest_peer_identity(normalized_username)
         if refreshed_identity is None or refreshed_identity.peer_device_id != trusted_device_id:
             return False, "Peer identity changed again while rebuilding the session. Review the latest fingerprint and try again.", None
         if not self._peer_identity_service.trust_peer_identity(normalized_username, trusted_device_id):

@@ -42,15 +42,15 @@ class PeerIdentityService:
         )
         return _view_from_record(record)
 
-    def current_peer_identity(self, peer_username: str) -> PeerIdentityView | None:
+    def latest_peer_identity(self, peer_username: str) -> PeerIdentityView | None:
         if not self._logged_in_username.strip():
             return None
-        record = self._store.get_current_peer_identity(self._logged_in_username, peer_username)
+        record = self._store.get_latest_peer_identity(self._logged_in_username, peer_username)
         return None if record is None else _view_from_record(record)
 
-    def current_peer_fingerprint(self, peer_username: str) -> str | None:
-        current = self.current_peer_identity(peer_username)
-        return None if current is None else current.fingerprint
+    def latest_peer_fingerprint(self, peer_username: str) -> str | None:
+        latest = self.latest_peer_identity(peer_username)
+        return None if latest is None else latest.fingerprint
 
     def last_trusted_peer_identity(self, peer_username: str) -> PeerIdentityView | None:
         if not self._logged_in_username.strip():
@@ -62,15 +62,15 @@ class PeerIdentityService:
         trusted = self.last_trusted_peer_identity(peer_username)
         return None if trusted is None else trusted.fingerprint
 
-    def is_current_peer_trusted(self, peer_username: str) -> bool:
-        current = self.current_peer_identity(peer_username)
-        return current is None or current.is_trusted
+    def is_latest_peer_trusted(self, peer_username: str) -> bool:
+        latest = self.latest_peer_identity(peer_username)
+        return latest is None or latest.is_trusted
 
-    def trust_current_peer_identity(self, peer_username: str) -> bool:
-        current = self.current_peer_identity(peer_username)
-        if current is None:
+    def trust_latest_peer_identity(self, peer_username: str) -> bool:
+        latest = self.latest_peer_identity(peer_username)
+        if latest is None:
             return False
-        return self.trust_peer_identity(peer_username, current.peer_device_id)
+        return self.trust_peer_identity(peer_username, latest.peer_device_id)
 
     def trust_peer_identity(self, peer_username: str, peer_device_id: str) -> bool:
         return self._store.trust_peer_identity(

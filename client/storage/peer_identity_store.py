@@ -69,7 +69,7 @@ class PeerIdentityStore:
             session.add(row)
             return _record_from_row(row)
 
-    def get_current_peer_identity(self, username: str, peer_username: str) -> PeerIdentityRecord | None:
+    def get_latest_peer_identity(self, username: str, peer_username: str) -> PeerIdentityRecord | None:
         normalized_username = _normalize_non_empty(username, "username")
         normalized_peer_username = _normalize_non_empty(peer_username, "peer_username")
         with self._db.session() as session:
