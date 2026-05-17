@@ -18,6 +18,7 @@ if str(REPO_ROOT) not in sys.path:
 SEALED_PREFIX = "dr:"
 HEADER_SIZE = 40
 DEFAULT_SEQUENCE_BITS = 1_000_000
+DEFAULT_OUTPUT_DIR_NAME = "ciphertext-streams"
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,7 +44,7 @@ def main() -> int:
         "--output-dir",
         type=Path,
         default=None,
-        help="Directory to write extracted datasets. Defaults to <capture dir>/ciphertext-streams.",
+        help=f"Directory to write extracted datasets. Defaults to <capture dir>/{DEFAULT_OUTPUT_DIR_NAME}.",
     )
     parser.add_argument(
         "--source",
@@ -66,14 +67,14 @@ def main() -> int:
     args = parser.parse_args()
 
     packets = extract_ciphertexts(args.capture, source=args.source)
-    output_dir = args.output_dir or (args.capture.parent / "ciphertext-streams")
+    output_dir = args.output_dir or (args.capture.parent / DEFAULT_OUTPUT_DIR_NAME)
     output_dir.mkdir(parents=True, exist_ok=True)
 
     binary_dir = output_dir / "binary"
-    sts_dir = output_dir / "sts"
+    sequence_dir = output_dir / "sequences"
     control_dir = output_dir / "controls"
     binary_dir.mkdir(parents=True, exist_ok=True)
-    sts_dir.mkdir(parents=True, exist_ok=True)
+    sequence_dir.mkdir(parents=True, exist_ok=True)
     control_dir.mkdir(parents=True, exist_ok=True)
 
     manifests: dict[str, Any] = {
@@ -101,11 +102,11 @@ def main() -> int:
     for dataset_name, raw_bytes in datasets.items():
         binary_path = binary_dir / f"{dataset_name}.bin"
         binary_path.write_bytes(raw_bytes)
-        manifests["datasets"][dataset_name] = _write_sts_sequences(
+        manifests["datasets"][dataset_name] = _write_sequence_files(
             raw_bytes,
             dataset_name=dataset_name,
             binary_path=binary_path,
-            sts_root=sts_dir,
+            sequence_root=sequence_dir,
             sequence_bits=args.sequence_bits,
         )
 
@@ -266,16 +267,16 @@ def decode_sealed_message(sealed_message: str) -> tuple[bytes, bytes] | None:
     return decoded[:HEADER_SIZE], decoded[HEADER_SIZE:]
 
 
-def _write_sts_sequences(
+def _write_sequence_files(
     raw_bytes: bytes,
     *,
     dataset_name: str,
     binary_path: Path,
-    sts_root: Path,
+    sequence_root: Path,
     sequence_bits: int,
 ) -> dict[str, Any]:
-    dataset_sts_dir = sts_root / dataset_name
-    dataset_sts_dir.mkdir(parents=True, exist_ok=True)
+    dataset_sequence_dir = sequence_root / dataset_name
+    dataset_sequence_dir.mkdir(parents=True, exist_ok=True)
 
     bit_string = bytes_to_bits(raw_bytes)
     full_sequences = len(bit_string) // sequence_bits if sequence_bits > 0 else 0
@@ -284,7 +285,7 @@ def _write_sts_sequences(
 
     for index in range(full_sequences):
         chunk = bit_string[index * sequence_bits : (index + 1) * sequence_bits]
-        sequence_path = dataset_sts_dir / f"{dataset_name}_{index + 1:04d}.txt"
+        sequence_path = dataset_sequence_dir / f"{dataset_name}_{index + 1:04d}.txt"
         sequence_path.write_text(chunk, encoding="ascii")
         sequence_files.append(str(sequence_path))
 
@@ -294,7 +295,7 @@ def _write_sts_sequences(
         "bits": len(bit_string),
         "full_sequences": full_sequences,
         "dropped_tail_bits": dropped_bits,
-        "sts_dir": str(dataset_sts_dir),
+        "sequence_dir": str(dataset_sequence_dir),
         "sequence_files": sequence_files,
     }
 
