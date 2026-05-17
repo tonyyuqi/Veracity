@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Sequence
 from uuid import uuid4
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[1]
 CLIENT_ROOT = REPO_ROOT / "client"
 for import_root in (REPO_ROOT, CLIENT_ROOT):
     if str(import_root) not in sys.path:

@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
@@ -198,7 +198,7 @@ def _iter_mitm_flows(capture_path: Path):
     except ImportError as exc:  # pragma: no cover - runtime dependency only
         raise RuntimeError(
             "mitmproxy is required to parse .mitm captures. "
-            "Install the dependencies from tools/traffic_review/requirements.txt."
+            "Install mitmproxy in the Python environment used to run this script."
         ) from exc
 
     with capture_path.open("rb") as handle:

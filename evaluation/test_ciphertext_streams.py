@@ -1,11 +1,11 @@
 import base64
 
-from tools.traffic_review.extract_ciphertext_streams import (
+from evaluation.extract_ciphertext_streams import (
     HEADER_SIZE,
     bytes_to_bits,
     decode_sealed_message,
 )
-from tools.traffic_review.send_bulk_messages import build_message_text
+from evaluation.send_bulk_messages import build_message_text
 
 
 def test_decode_sealed_message_splits_header_and_ciphertext() -> None:
