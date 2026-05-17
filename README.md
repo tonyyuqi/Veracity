@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://wangyq.me/papers/project-veracity.pdf">Read the Full Technical Report (PDF)</a>
+  <a href="https://wangyq.me/papers/project-veracity.pdf">Read Full Technical Report (PDF)</a>
 </p>
 
 *Veracity* is a desktop end-to-end encrypted messenger with forward secrecy and post-compromise security.
