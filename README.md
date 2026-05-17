@@ -8,7 +8,9 @@
   <img src="https://img.shields.io/badge/~20k_lines-333.svg" alt="~20k LOC"/>
 </p>
 
-
+<p align="center">
+  <a href="https://wangyq.me/papers/project-veracity.pdf">Read Full Report Here (PDF)</a>
+</p>
 
 *Veracity* is a desktop end-to-end encrypted messenger with forward secrecy and post-compromise security.
 X3DH handles asynchronous key agreement; Double Ratchet provides forward secrecy and post-compromise security.
