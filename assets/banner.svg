@@ -1,0 +1,63 @@
+<svg viewBox="0 0 840 148" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <clipPath id="tbClip">
+      <path d="M27 9H813A6 6 0 0 1 819 15V45H21V15A6 6 0 0 1 27 9Z"/>
+    </clipPath>
+    <linearGradient id="a" x1="0" x2="0" y1="0" y2="1">
+      <stop offset="0" stop-color="#d4d8de"/>
+      <stop offset=".48" stop-color="#c2c7cf"/>
+      <stop offset=".52" stop-color="#b8bdc6"/>
+      <stop offset="1" stop-color="#aab0b9"/>
+    </linearGradient>
+    <linearGradient id="b" x1="0" x2="0" y1="0" y2="1">
+      <stop offset="0" stop-color="#ececec"/>
+      <stop offset="1" stop-color="#e2e2e2"/>
+    </linearGradient>
+    <linearGradient id="c" x1="0" x2="0" y1="0" y2="1">
+      <stop offset="0" stop-color="#6aabf9"/>
+      <stop offset="1" stop-color="#3878d7"/>
+    </linearGradient>
+    <radialGradient id="d" cx=".4" cy=".3" r=".7">
+      <stop offset="0" stop-color="#ff8e89"/><stop offset="1" stop-color="#ff5f57"/>
+    </radialGradient>
+    <radialGradient id="e" cx=".4" cy=".3" r=".7">
+      <stop offset="0" stop-color="#ffe06a"/><stop offset="1" stop-color="#febc2e"/>
+    </radialGradient>
+    <radialGradient id="f" cx=".4" cy=".3" r=".7">
+      <stop offset="0" stop-color="#5edc78"/><stop offset="1" stop-color="#28c840"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Window body -->
+  <rect fill="url(#b)" height="130" rx="6" stroke="#7b7b7b" stroke-width=".5" width="798" x="21" y="9"/>
+
+  <!-- Title bar (clipped to top rounded rect — no seam) -->
+  <g clip-path="url(#tbClip)">
+    <rect fill="url(#a)" x="21" y="9" width="798" height="36"/>
+  </g>
+  <line x1="21" y1="45" x2="819" y2="45" stroke="#999fa8" stroke-width=".5"/>
+
+  <!-- Traffic lights -->
+  <circle cx="46" cy="27" r="6.5" fill="#ff5f57" stroke="#e0443e" stroke-width=".5"/>
+  <circle cx="46" cy="27" r="5.5" fill="url(#d)"/>
+  <circle cx="68" cy="27" r="6.5" fill="#febc2e" stroke="#dfa123" stroke-width=".5"/>
+  <circle cx="68" cy="27" r="5.5" fill="url(#e)"/>
+  <circle cx="90" cy="27" r="6.5" fill="#28c840" stroke="#1aab29" stroke-width=".5"/>
+  <circle cx="90" cy="27" r="5.5" fill="url(#f)"/>
+
+  <!-- Lock icon -->
+  <g transform="translate(338 68)">
+    <path d="M6 11V6.5A6.5 6.5 0 0 1 19 6.5V11" fill="none" stroke="#3568b2" stroke-linecap="round" stroke-width="2.2"/>
+    <rect fill="url(#c)" height="15" rx="3" stroke="#2f5ca0" stroke-width=".6" width="21" x="2" y="10"/>
+    <g fill="#fff">
+      <circle cx="12.5" cy="17" opacity=".85" r="2.2"/>
+      <rect height="4" opacity=".85" rx=".8" width="2.4" x="11.3" y="18"/>
+    </g>
+  </g>
+
+  <!-- Text -->
+  <g font-family="'Lucida Grande','Helvetica Neue',Helvetica,Arial,sans-serif">
+    <text fill="#2c2c2c" font-size="30" font-weight="600" letter-spacing=".3" x="370" y="93">Veracity</text>
+    <text fill="#6b6b6b" font-size="12.5" letter-spacing=".2" text-anchor="middle" x="420" y="120">End-to-end encrypted messenger with forward secrecy and post-compromise security</text>
+  </g>
+</svg>
